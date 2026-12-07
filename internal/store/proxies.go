@@ -1,0 +1,180 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+)
+
+func (s *Store) ListProxies(now time.Time) ([]ProxyRule, error) {
+	rows, err := s.db.Query(`
+		SELECT id, name, host, target, mode, enabled, temp_until, preset, websocket, tls_insecure
+		FROM proxy_rules
+		ORDER BY sort_order ASC, created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]ProxyRule, 0)
+	nowUnix := now.Unix()
+	for rows.Next() {
+		var r ProxyRule
+		var enabled, ws, tlsIns int
+		if err := rows.Scan(&r.ID, &r.Name, &r.Host, &r.Target, &r.Mode, &enabled, &r.TempUntil, &r.Preset, &ws, &tlsIns); err != nil {
+			return nil, err
+		}
+		r.Enabled = enabled != 0
+		r.Websocket = ws != 0
+		r.TLSInsecureSkipVerify = tlsIns != 0
+		if r.TempUntil > nowUnix {
+			r.TempRemainingSec = int(r.TempUntil - nowUnix)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetProxy(id string, now time.Time) (ProxyRule, error) {
+	var r ProxyRule
+	var enabled, ws, tlsIns int
+	err := s.db.QueryRow(`
+		SELECT id, name, host, target, mode, enabled, temp_until, preset, websocket, tls_insecure
+		FROM proxy_rules WHERE id = ?`, id).
+		Scan(&r.ID, &r.Name, &r.Host, &r.Target, &r.Mode, &enabled, &r.TempUntil, &r.Preset, &ws, &tlsIns)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ProxyRule{}, ErrNotFound
+	}
+	if err != nil {
+		return ProxyRule{}, err
+	}
+	r.Enabled = enabled != 0
+	r.Websocket = ws != 0
+	r.TLSInsecureSkipVerify = tlsIns != 0
+	if r.TempUntil > now.Unix() {
+		r.TempRemainingSec = int(r.TempUntil - now.Unix())
+	}
+	return r, nil
+}
+
+func (s *Store) CreateProxy(in ProxyRuleInput, now time.Time) (ProxyRule, error) {
+	in.Name = strings.TrimSpace(in.Name)
+	in.Host = strings.TrimSpace(strings.ToLower(in.Host))
+	in.Target = strings.TrimSpace(in.Target)
+	if in.Name == "" || in.Host == "" || in.Target == "" {
+		return ProxyRule{}, errors.New("name, host and target are required")
+	}
+	mode := in.Mode
+	if mode != "always" && mode != "admin" && mode != "other" {
+		mode = "always"
+	}
+	enabled := mode == "always"
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	preset := strings.TrimSpace(in.Preset)
+	if preset == "" {
+		preset = "自定义"
+	}
+	id := newID("px")
+	_, err := s.db.Exec(`
+		INSERT INTO proxy_rules (id, name, host, target, mode, enabled, temp_until, preset, websocket, tls_insecure, sort_order, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?)`,
+		id, in.Name, in.Host, in.Target, mode, boolToInt(enabled), preset, boolToInt(in.Websocket), boolToInt(in.TLSInsecureSkipVerify), now.Unix())
+	if err != nil {
+		return ProxyRule{}, err
+	}
+	return s.GetProxy(id, now)
+}
+
+func (s *Store) UpdateProxy(id string, patch ProxyRulePatch, now time.Time) (ProxyRule, error) {
+	cur, err := s.GetProxy(id, now)
+	if err != nil {
+		return ProxyRule{}, err
+	}
+	if patch.Name != nil {
+		cur.Name = strings.TrimSpace(*patch.Name)
+	}
+	if patch.Host != nil {
+		cur.Host = strings.TrimSpace(strings.ToLower(*patch.Host))
+	}
+	if patch.Target != nil {
+		cur.Target = strings.TrimSpace(*patch.Target)
+	}
+	if patch.Mode != nil {
+		cur.Mode = *patch.Mode
+	}
+	if patch.Enabled != nil {
+		cur.Enabled = *patch.Enabled
+	}
+	if patch.Preset != nil {
+		cur.Preset = strings.TrimSpace(*patch.Preset)
+	}
+	if patch.Websocket != nil {
+		cur.Websocket = *patch.Websocket
+	}
+	if patch.TLSInsecureSkipVerify != nil {
+		cur.TLSInsecureSkipVerify = *patch.TLSInsecureSkipVerify
+	}
+	_, err = s.db.Exec(`
+		UPDATE proxy_rules
+		SET name = ?, host = ?, target = ?, mode = ?, enabled = ?, preset = ?, websocket = ?, tls_insecure = ?
+		WHERE id = ?`,
+		cur.Name, cur.Host, cur.Target, cur.Mode, boolToInt(cur.Enabled), cur.Preset,
+		boolToInt(cur.Websocket), boolToInt(cur.TLSInsecureSkipVerify), id)
+	if err != nil {
+		return ProxyRule{}, err
+	}
+	return s.GetProxy(id, now)
+}
+
+func (s *Store) SetProxyTempOpen(id string, minutes int, now time.Time) (ProxyRule, error) {
+	if _, err := s.GetProxy(id, now); err != nil {
+		return ProxyRule{}, err
+	}
+	var until int64
+	if minutes > 0 {
+		until = now.Add(time.Duration(minutes) * time.Minute).Unix()
+	}
+	if _, err := s.db.Exec(`UPDATE proxy_rules SET temp_until = ? WHERE id = ?`, until, id); err != nil {
+		return ProxyRule{}, err
+	}
+	return s.GetProxy(id, now)
+}
+
+func (s *Store) ExpireTempProxies(now time.Time) ([]string, error) {
+	rows, err := s.db.Query(`SELECT name FROM proxy_rules WHERE temp_until > 0 AND temp_until <= ?`, now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	var expired []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		expired = append(expired, name)
+	}
+	_ = rows.Close()
+	if len(expired) == 0 {
+		return nil, nil
+	}
+	if _, err := s.db.Exec(`UPDATE proxy_rules SET temp_until = 0 WHERE temp_until > 0 AND temp_until <= ?`, now.Unix()); err != nil {
+		return nil, err
+	}
+	return expired, nil
+}
+
+func (s *Store) DeleteProxy(id string) error {
+	res, err := s.db.Exec(`DELETE FROM proxy_rules WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

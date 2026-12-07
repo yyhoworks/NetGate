@@ -1,21 +1,96 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
+	"log"
+	"net/http"
 	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/yyhoworks/netgate/internal/api"
+	"github.com/yyhoworks/netgate/internal/caddy"
+	"github.com/yyhoworks/netgate/internal/store"
+	webui "github.com/yyhoworks/netgate/web"
 )
 
-const version = "0.1.0-dev"
+const version = "0.1.0-mvp"
 
 func main() {
-	showVersion := flag.Bool("version", false, "print version and exit")
-	flag.Parse()
-
-	if *showVersion {
-		fmt.Printf("netgate %s\n", version)
-		os.Exit(0)
+	if len(os.Args) > 1 && os.Args[1] == "serve" {
+		runServe(os.Args[2:])
+		return
 	}
 
-	fmt.Printf("NetGate %s skeleton ready. Next step: implement Phase 1 MVP modules.\n", version)
+	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Printf("netgate %s\n", version)
+		return
+	}
+	runServe(os.Args[1:])
+}
+
+func runServe(args []string) {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	rootDir := fs.String("root", "./data", "NetGate runtime root directory")
+	listenAddr := fs.String("listen", "127.0.0.1:8080", "HTTP listen address")
+	caddyBin := fs.String("caddy-bin", "", "Path to upstream caddy binary (optional)")
+	reloadCaddy := fs.Bool("reload-caddy", false, "Invoke caddy reload after atomic Caddyfile swap")
+	seedDemo := fs.Bool("seed-demo", false, "Seed sanitized demo records if database is empty")
+	_ = fs.Parse(args)
+
+	dbPath := filepath.Join(*rootDir, "netgate.db")
+	genDir := filepath.Join(*rootDir, "gen")
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		log.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	if *seedDemo {
+		if err := st.SeedDemoIfEmpty(time.Now()); err != nil {
+			log.Fatalf("seed demo: %v", err)
+		}
+	}
+
+	cm := caddy.NewManager(genDir, *caddyBin, *reloadCaddy)
+	if proxies, err := st.ListProxies(time.Now()); err == nil {
+		if _, err := cm.Apply(proxies, time.Now()); err != nil {
+			log.Printf("initial caddy render warning: %v", err)
+		}
+	}
+
+	staticFS, err := webui.DistFS()
+	if err != nil {
+		log.Fatalf("load embedded webui: %v", err)
+	}
+
+	srv := api.NewServer(version, st, cm, staticFS)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	go srv.StartExpiryWatcher(ctx)
+
+	httpSrv := &http.Server{
+		Addr:              *listenAddr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutCancel()
+		_ = httpSrv.Shutdown(shutCtx)
+	}()
+
+	log.Printf("NetGate %s listening on http://%s (root=%s)", version, *listenAddr, *rootDir)
+	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("http server error: %v", err)
+	}
 }

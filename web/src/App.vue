@@ -2,20 +2,34 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeftRight, Globe, LayoutGrid, List, Lock, PanelLeft, Settings } from '@lucide/vue'
+import { useToast } from './composables/useToast'
 
 const route = useRoute()
 const router = useRouter()
+const { toastMessage, toastVisible } = useToast()
 
 const dark = ref(false)
 const miniSide = ref(false)
+const wideMode = ref(false)
 
-const navItems = [
-  { path: '/', label: '仪表盘', icon: LayoutGrid },
-  { path: '/proxy', label: '反向代理', icon: Globe },
-  { path: '/tunnel', label: '打洞直通', icon: ArrowLeftRight },
-  { path: '/ddns', label: '动态域名', icon: List },
-  { path: '/certs', label: '证书管理', icon: Lock },
-  { path: '/settings', label: '系统设置', icon: Settings }
+const navGroups = [
+  {
+    label: '概览',
+    items: [{ path: '/', label: '仪表盘', icon: LayoutGrid }]
+  },
+  {
+    label: '核心服务',
+    items: [
+      { path: '/proxy', label: '反向代理', icon: Globe },
+      { path: '/tunnel', label: '打洞直通', icon: ArrowLeftRight },
+      { path: '/ddns', label: '动态域名', icon: List },
+      { path: '/certs', label: '证书管理', icon: Lock }
+    ]
+  },
+  {
+    label: '维护',
+    items: [{ path: '/settings', label: '系统设置', icon: Settings }]
+  }
 ] as const
 
 const pageTitle = computed(() => String(route.meta.title || '仪表盘'))
@@ -29,6 +43,11 @@ function toggleSide() {
   miniSide.value = !miniSide.value
   document.documentElement.dataset.side = miniSide.value ? 'mini' : 'full'
 }
+
+function setWidth(wide: boolean) {
+  wideMode.value = wide
+  document.documentElement.dataset.width = wide ? 'wide' : 'std'
+}
 </script>
 
 <template>
@@ -36,24 +55,44 @@ function toggleSide() {
     <aside class="side">
       <div class="brand-row">
         <div class="brand-mark">N</div>
-        <span v-if="!miniSide" class="brand-name">NetGate</span>
+        <div v-if="!miniSide" class="brand-text">
+          <div class="brand-name">NetGate</div>
+          <div class="brand-sub">外网入口控制台</div>
+        </div>
         <button type="button" class="side-toggle" aria-label="折叠侧栏" @click="toggleSide">
           <PanelLeft :size="15" />
         </button>
       </div>
-      <nav class="nav-list">
-        <button
-          v-for="item in navItems"
-          :key="item.path"
-          type="button"
-          class="nav-item"
-          :class="{ active: route.path === item.path }"
-          @click="router.push(item.path)"
-        >
-          <component :is="item.icon" :size="16" />
-          <span v-if="!miniSide" class="nav-lbl">{{ item.label }}</span>
-        </button>
-      </nav>
+
+      <div class="nav-scroll">
+        <div v-for="grp in navGroups" :key="grp.label">
+          <div v-if="!miniSide" class="nav-group-label">{{ grp.label }}</div>
+          <nav class="nav-list">
+            <button
+              v-for="item in grp.items"
+              :key="item.path"
+              type="button"
+              class="nav-item"
+              :class="{ active: route.path === item.path, mini: miniSide }"
+              @click="router.push(item.path)"
+            >
+              <component :is="item.icon" :size="16" />
+              <span v-if="!miniSide" class="nav-lbl">{{ item.label }}</span>
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      <div class="side-foot">
+        <div class="mem-row">
+          <span v-if="!miniSide">Alpine 节点</span>
+          <span class="mono tnum">84 / 217M</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="transform: scaleX(0.39)" />
+        </div>
+        <div v-if="!miniSide" class="host-meta mono">GOMEMLIMIT 已启用</div>
+      </div>
     </aside>
 
     <div class="main">
@@ -61,6 +100,10 @@ function toggleSide() {
         <div class="topbar-inner">
           <h1 class="page-title">{{ pageTitle }}</h1>
           <div class="sp" />
+          <div class="seg sm" title="切换内容区最大宽度">
+            <button type="button" :class="{ on: !wideMode }" @click="setWidth(false)">1280px</button>
+            <button type="button" :class="{ on: wideMode }" @click="setWidth(true)">1480px</button>
+          </div>
           <button type="button" class="btn sm" @click="toggleTheme">{{ dark ? '浅色' : '暗夜' }}</button>
         </div>
       </header>
@@ -68,6 +111,8 @@ function toggleSide() {
         <RouterView />
       </main>
     </div>
+
+    <div class="toast" :class="{ show: toastVisible }">{{ toastMessage }}</div>
   </div>
 </template>
 
@@ -76,6 +121,7 @@ function toggleSide() {
   display: grid;
   grid-template-columns: var(--side-w) minmax(0, 1fr);
   min-height: 100vh;
+  transition: grid-template-columns 0.18s ease;
 }
 .side {
   position: sticky;
@@ -83,7 +129,7 @@ function toggleSide() {
   height: 100vh;
   background: var(--card);
   border-right: 1px solid var(--line);
-  padding: 14px 10px;
+  padding: 14px 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -103,11 +149,20 @@ function toggleSide() {
   font-weight: 700;
   display: grid;
   place-items: center;
+  flex: none;
+}
+.brand-text {
+  flex: 1;
+  min-width: 0;
 }
 .brand-name {
   font-size: 15px;
   font-weight: 700;
-  flex: 1;
+  line-height: 1.15;
+}
+.brand-sub {
+  font-size: 11px;
+  color: var(--ink-faint);
 }
 .side-toggle {
   width: 28px;
@@ -123,10 +178,22 @@ function toggleSide() {
   background: var(--fill);
   color: var(--ink);
 }
+.nav-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.nav-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  padding: 0 10px 4px;
+}
 .nav-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 .nav-item {
   height: 36px;
@@ -140,6 +207,10 @@ function toggleSide() {
   gap: 10px;
   font-weight: 500;
 }
+.nav-item.mini {
+  justify-content: center;
+  padding: 0;
+}
 .nav-item:hover {
   background: var(--fill);
   color: var(--ink);
@@ -149,12 +220,32 @@ function toggleSide() {
   color: var(--nav-active-ink);
   font-weight: 600;
 }
+.side-foot {
+  padding: 10px 8px 4px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mem-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+.host-meta {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
 .main {
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
   height: var(--topbar-h);
   background: var(--card);
   border-bottom: 1px solid var(--line);
@@ -168,7 +259,7 @@ function toggleSide() {
   margin: 0 auto;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .page-title {
   margin: 0;
@@ -183,5 +274,26 @@ function toggleSide() {
   max-width: var(--cmax);
   margin: 0 auto;
   padding: 20px 24px 40px;
+}
+.toast {
+  position: fixed;
+  bottom: 22px;
+  right: 24px;
+  z-index: 60;
+  background: var(--ink);
+  color: var(--card);
+  padding: 10px 16px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.18s, transform 0.18s;
+}
+.toast.show {
+  opacity: 1;
+  transform: translateY(0);
 }
 </style>

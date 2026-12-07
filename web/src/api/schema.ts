@@ -56,6 +56,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/proxies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a reverse proxy rule and reload Caddy */
+        delete: operations["deleteProxy"];
+        options?: never;
+        head?: never;
+        /** Toggle or update an existing reverse proxy rule */
+        patch: operations["updateProxy"];
+        trace?: never;
+    };
     "/proxies/{id}/temp-open": {
         parameters: {
             query?: never;
@@ -65,8 +83,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Temporarily open an admin reverse proxy rule for N minutes */
+        /** Temporarily open an admin reverse proxy rule for N minutes (0 closes immediately) */
         post: operations["tempOpenProxy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/caddy/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Render current data/gen/Caddyfile content from SQLite intent */
+        get: operations["previewCaddyfile"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -146,6 +181,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        OkResponse: {
+            ok: boolean;
+        };
+        CaddyPreviewResponse: {
+            content: string;
+            activeCount: number;
+            generatedPath: string;
+        };
         HealthResponse: {
             /** @enum {string} */
             status: "ok" | "degraded";
@@ -172,6 +215,8 @@ export interface components {
             enabled: boolean;
             tempRemainingSec: number;
             preset: string;
+            websocket: boolean;
+            tlsInsecureSkipVerify: boolean;
         };
         ProxyRuleInput: {
             name: string;
@@ -180,6 +225,18 @@ export interface components {
             /** @enum {string} */
             mode: "always" | "admin" | "other";
             preset: string;
+            enabled?: boolean;
+            tlsInsecureSkipVerify?: boolean;
+            websocket?: boolean;
+        };
+        ProxyRulePatch: {
+            name?: string;
+            host?: string;
+            target?: string;
+            /** @enum {string} */
+            mode?: "always" | "admin" | "other";
+            enabled?: boolean;
+            preset?: string;
             tlsInsecureSkipVerify?: boolean;
             websocket?: boolean;
         };
@@ -330,6 +387,54 @@ export interface operations {
             };
         };
     };
+    deleteProxy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+        };
+    };
+    updateProxy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProxyRulePatch"];
+            };
+        };
+        responses: {
+            /** @description Updated rule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxyRule"];
+                };
+            };
+        };
+    };
     tempOpenProxy: {
         parameters: {
             query?: never;
@@ -354,6 +459,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProxyRule"];
+                };
+            };
+        };
+    };
+    previewCaddyfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rendered Caddyfile preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaddyPreviewResponse"];
                 };
             };
         };

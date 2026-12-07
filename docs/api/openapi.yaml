@@ -64,10 +64,50 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProxyRule"
 
+  /proxies/{id}:
+    patch:
+      operationId: updateProxy
+      summary: Toggle or update an existing reverse proxy rule
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProxyRulePatch"
+      responses:
+        "200":
+          description: Updated rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProxyRule"
+    delete:
+      operationId: deleteProxy
+      summary: Delete a reverse proxy rule and reload Caddy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+
   /proxies/{id}/temp-open:
     post:
       operationId: tempOpenProxy
-      summary: Temporarily open an admin reverse proxy rule for N minutes
+      summary: Temporarily open an admin reverse proxy rule for N minutes (0 closes immediately)
       parameters:
         - name: id
           in: path
@@ -93,6 +133,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProxyRule"
+
+  /caddy/preview:
+    get:
+      operationId: previewCaddyfile
+      summary: Render current data/gen/Caddyfile content from SQLite intent
+      responses:
+        "200":
+          description: Rendered Caddyfile preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaddyPreviewResponse"
 
   /tunnels:
     get:
@@ -174,6 +226,24 @@ paths:
 
 components:
   schemas:
+    OkResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+
+    CaddyPreviewResponse:
+      type: object
+      required: [content, activeCount, generatedPath]
+      properties:
+        content:
+          type: string
+        activeCount:
+          type: integer
+        generatedPath:
+          type: string
+
     HealthResponse:
       type: object
       required: [status, version, apiLevel, memoryUsedMb, memoryLimitMb]
@@ -208,7 +278,7 @@ components:
 
     ProxyRule:
       type: object
-      required: [id, name, host, target, mode, enabled, tempRemainingSec, preset]
+      required: [id, name, host, target, mode, enabled, tempRemainingSec, preset, websocket, tlsInsecureSkipVerify]
       properties:
         id:
           type: string
@@ -227,6 +297,10 @@ components:
           type: integer
         preset:
           type: string
+        websocket:
+          type: boolean
+        tlsInsecureSkipVerify:
+          type: boolean
 
     ProxyRuleInput:
       type: object
@@ -241,6 +315,29 @@ components:
         mode:
           type: string
           enum: [always, admin, other]
+        preset:
+          type: string
+        enabled:
+          type: boolean
+        tlsInsecureSkipVerify:
+          type: boolean
+        websocket:
+          type: boolean
+
+    ProxyRulePatch:
+      type: object
+      properties:
+        name:
+          type: string
+        host:
+          type: string
+        target:
+          type: string
+        mode:
+          type: string
+          enum: [always, admin, other]
+        enabled:
+          type: boolean
         preset:
           type: string
         tlsInsecureSkipVerify:

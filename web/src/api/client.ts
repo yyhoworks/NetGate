@@ -1,18 +1,96 @@
 import createClient from 'openapi-fetch'
-import type { paths } from './schema'
+import type { components, paths } from './schema'
+
+export type OverviewData = components['schemas']['OverviewResponse']
+export type ProxyRule = components['schemas']['ProxyRule']
+export type ProxyRuleInput = components['schemas']['ProxyRuleInput']
+export type ProxyRulePatch = components['schemas']['ProxyRulePatch']
+export type TunnelRule = components['schemas']['TunnelRule']
+export type DdnsRecord = components['schemas']['DdnsRecord']
+export type CertStatus = components['schemas']['CertStatus']
+export type EngineStatus = components['schemas']['EngineStatus']
+export type SettingsPayload = components['schemas']['SettingsPayload']
+export type CaddyPreview = components['schemas']['CaddyPreviewResponse']
 
 export const apiClient = createClient<paths>({
   baseUrl: './api/v1'
 })
 
-export async function fetchHealth() {
-  const { data, error } = await apiClient.GET('/health')
-  if (error) throw new Error('Failed to load NetGate health')
+export async function fetchOverview(): Promise<OverviewData> {
+  const { data, error } = await apiClient.GET('/overview')
+  if (error || !data) throw new Error('无法加载仪表盘数据')
   return data
 }
 
-export async function fetchOverview() {
-  const { data, error } = await apiClient.GET('/overview')
-  if (error) throw new Error('Failed to load NetGate overview')
+export async function listProxies(): Promise<ProxyRule[]> {
+  const { data, error } = await apiClient.GET('/proxies')
+  if (error || !data) throw new Error('无法加载反向代理列表')
+  return data.items
+}
+
+export async function createProxy(body: ProxyRuleInput): Promise<ProxyRule> {
+  const { data, error } = await apiClient.POST('/proxies', { body })
+  if (error || !data) throw new Error('新增反向代理失败')
+  return data
+}
+
+export async function updateProxy(id: string, body: ProxyRulePatch): Promise<ProxyRule> {
+  const { data, error } = await apiClient.PATCH('/proxies/{id}', {
+    params: { path: { id } },
+    body
+  })
+  if (error || !data) throw new Error('更新反向代理失败')
+  return data
+}
+
+export async function deleteProxy(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE('/proxies/{id}', {
+    params: { path: { id } }
+  })
+  if (error) throw new Error('删除反向代理失败')
+}
+
+export async function tempOpenProxy(id: string, minutes: number): Promise<ProxyRule> {
+  const { data, error } = await apiClient.POST('/proxies/{id}/temp-open', {
+    params: { path: { id } },
+    body: { minutes }
+  })
+  if (error || !data) throw new Error('切换临时放行失败')
+  return data
+}
+
+export async function previewCaddyfile(): Promise<CaddyPreview> {
+  const { data, error } = await apiClient.GET('/caddy/preview')
+  if (error || !data) throw new Error('无法获取 Caddyfile 预览')
+  return data
+}
+
+export async function listTunnels(): Promise<TunnelRule[]> {
+  const { data, error } = await apiClient.GET('/tunnels')
+  if (error || !data) throw new Error('无法加载打洞通道')
+  return data.items
+}
+
+export async function listDdnsRecords(): Promise<{ syncedAt: string; items: DdnsRecord[] }> {
+  const { data, error } = await apiClient.GET('/ddns/records')
+  if (error || !data) throw new Error('无法加载 DDNS 记录')
+  return data
+}
+
+export async function getCertStatus(): Promise<CertStatus> {
+  const { data, error } = await apiClient.GET('/certs')
+  if (error || !data) throw new Error('无法加载证书状态')
+  return data
+}
+
+export async function getSettings(): Promise<SettingsPayload> {
+  const { data, error } = await apiClient.GET('/settings')
+  if (error || !data) throw new Error('无法加载系统设置')
+  return data
+}
+
+export async function saveSettings(body: SettingsPayload): Promise<SettingsPayload> {
+  const { data, error } = await apiClient.PUT('/settings', { body })
+  if (error || !data) throw new Error('保存系统设置失败')
   return data
 }

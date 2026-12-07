@@ -1,0 +1,141 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log"
+	"net/http"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/yyhoworks/netgate/internal/caddy"
+	"github.com/yyhoworks/netgate/internal/store"
+)
+
+const APILevel = 1
+
+type Server struct {
+	version string
+	store   *store.Store
+	caddy   *caddy.Manager
+	static  fs.FS
+	now     func() time.Time
+	mux     *http.ServeMux
+}
+
+func NewServer(version string, st *store.Store, cm *caddy.Manager, staticFS fs.FS) *Server {
+	s := &Server{
+		version: version,
+		store:   st,
+		caddy:   cm,
+		static:  staticFS,
+		now:     time.Now,
+		mux:     http.NewServeMux(),
+	}
+	s.registerRoutes()
+	return s
+}
+
+func (s *Server) Handler() http.Handler {
+	return s.mux
+}
+
+// StartExpiryWatcher runs in the background to automatically close expired
+// temporary admin reverse proxy rules and reload Caddy.
+func (s *Server) StartExpiryWatcher(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.sweepExpiredTempRules()
+		}
+	}
+}
+
+func (s *Server) sweepExpiredTempRules() {
+	now := s.now()
+	expired, err := s.store.ExpireTempProxies(now)
+	if err != nil || len(expired) == 0 {
+		return
+	}
+	start := time.Now()
+	proxies, err := s.store.ListProxies(now)
+	if err != nil {
+		log.Printf("expire sweep list proxies: %v", err)
+		return
+	}
+	if _, err := s.caddy.Apply(proxies, now); err != nil {
+		log.Printf("expire sweep caddy apply: %v", err)
+		return
+	}
+	_ = s.store.AppendLog(
+		"PROXY",
+		"info",
+		"临时放行到期已自动关闭："+strings.Join(expired, "、"),
+		int(time.Since(start).Milliseconds()),
+		now,
+	)
+}
+
+func (s *Server) registerRoutes() {
+	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/v1/overview", s.handleOverview)
+	s.mux.HandleFunc("GET /api/v1/proxies", s.handleListProxies)
+	s.mux.HandleFunc("POST /api/v1/proxies", s.handleCreateProxy)
+	s.mux.HandleFunc("PATCH /api/v1/proxies/{id}", s.handleUpdateProxy)
+	s.mux.HandleFunc("DELETE /api/v1/proxies/{id}", s.handleDeleteProxy)
+	s.mux.HandleFunc("POST /api/v1/proxies/{id}/temp-open", s.handleTempOpenProxy)
+	s.mux.HandleFunc("GET /api/v1/caddy/preview", s.handleCaddyPreview)
+	s.mux.HandleFunc("GET /api/v1/tunnels", s.handleListTunnels)
+	s.mux.HandleFunc("GET /api/v1/ddns/records", s.handleListDdnsRecords)
+	s.mux.HandleFunc("GET /api/v1/certs", s.handleCertStatus)
+	s.mux.HandleFunc("GET /api/v1/settings", s.handleGetSettings)
+	s.mux.HandleFunc("PUT /api/v1/settings", s.handlePutSettings)
+
+	if s.static != nil {
+		fileServer := http.FileServer(http.FS(s.static))
+		s.mux.Handle("/", fileServer)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func decodeJSON(r *http.Request, dst any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	return nil
+}
+
+func mapStoreErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	writeErr(w, http.StatusBadRequest, err.Error())
+}
+
+func runtimeMemoryMB() int {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	mb := int(m.Sys / (1024 * 1024))
+	if mb < 1 {
+		return 1
+	}
+	return mb
+}
