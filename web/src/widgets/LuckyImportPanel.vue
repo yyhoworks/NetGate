@@ -36,6 +36,7 @@ defineProps<{
   tunnels: readonly LuckyTunnelPreview[]
   warnings: readonly string[]
   hasPreview: boolean
+  privacyMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -74,7 +75,14 @@ function currentPayload(): LuckyFormPayload {
     <div class="form-narrow">
       <label class="field">
         <span>Lucky 管理地址（含端口与安全入口路径）</span>
-        <input v-model="baseUrl" class="inp mono" placeholder="http://192.168.1.5:16601/lucky" />
+        <input
+          v-if="privacyMode"
+          value="http://192.168.•••.•••:••••/•••"
+          readonly
+          class="inp mono"
+          title="关闭顶栏「隐藏隐私」后可编辑管理地址"
+        />
+        <input v-else v-model="baseUrl" class="inp mono" placeholder="http://192.168.1.5:16601/lucky" />
       </label>
       <label class="field">
         <span>Lucky OpenToken（在 Lucky 后台「设置 → 开发者」临时开启获取）</span>

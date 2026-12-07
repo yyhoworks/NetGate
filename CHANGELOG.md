@@ -2,6 +2,25 @@
 
 All notable changes to NetGate are documented in this file.
 
+## [v0.4.0] - 2026-12-07
+
+### Added
+- **Global One-Click Screenshot Privacy Masking (`usePrivacyMode` & `adapters/privacy.ts`)**:
+  - Added a persistent topbar **「隐藏隐私 / 隐私已隐藏」** toggle in `App.vue` that redacts domains, compressed/full/bracketed/IPv4-mapped IPv6 addresses, public STUN endpoints, LAN upstream targets, ACME email, router/Webhook/proxy URLs (including paths & query tokens), Telegram Chat ID, Lucky import previews, YAML/Caddyfile previews, export snippets, and toast notifications in one click.
+  - Automatically hides client QR codes and locks sensitive edit modals while privacy mode is active to prevent accidental plaintext leaks or masked-value saves.
+- **Reusable Domain Chip Editor & LAN HTTP Clipboard Fallback**:
+  - Added `DomainChipInput.vue` with Enter/comma/space/paste tokenization, IME composition protection (`isComposing`), and selection-aware paste replacement.
+  - Added `useClipboard.ts` (`copyTextSafely`) with `document.execCommand('copy')` fallback for non-HTTPS LAN origins and honest error feedback.
+
+### Changed
+- **Unified Centered Compact Modals (Retired All Slide-Over Drawers)**:
+  - Replaced `ProxyDrawer.vue` and `TunnelDrawer.vue` with centered, content-height-adaptive `ProxyModal.vue`, `TunnelModal.vue`, and `DdnsEditModal.vue` featuring `.sw` switch option rows, accessible labels, and `Esc` dismissal.
+  - Upgraded `tokens.css` with explicit input-surface contrast tokens (`--line-input`, `--inp-well`, `--inp-surface`, `--shadow-input`, `.layer-pill`) so editable inputs are unmistakably distinct from read-only telemetry across Light and Dark themes.
+- **Full 6-Page Layout & Interaction Refinements**:
+  - **Overview (`OverviewPage`)**: Aligned Rows 1–3 onto a single `8:4` vertical grid axis; prioritized enabled tunnels with a 3-tile disabled preview (no empty void) synchronized with live `natter` engine state; added collapsible Natter rows in DDNS summary and log category filters.
+  - **DDNS (`DdnsPage`)**: Rebuilt as a 3-layer view-first layout (`DdnsTelemetryStrip` + task summary rows with serialized `.sw` toggles & centered modal editing + source-filtered Cloudflare reconciliation); moved global `TTL` / sync interval out of IPv4 into global strategy and fixed IPv4 `netInterface` field switching.
+  - **Certificates (`CertsPage`) & Settings (`SettingsPage`)**: Rebuilt Certificates as a symmetric `6:6` read-only/editable split with lossless multi-port round-tripping and local footer actions; balanced Settings credentials/notification tabs into `7:5` columns.
+
 ## [v0.3.0] - 2026-12-07
 
 ### Added

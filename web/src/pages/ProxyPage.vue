@@ -12,15 +12,18 @@ import {
 } from '../api/client'
 import { SERVICE_PRESETS } from '../adapters/servicePresets'
 import { filterProxies, formatCountdown, type ProxyFilter } from '../adapters/formatters'
+import { maskDomain, maskFreeText, maskUrl } from '../adapters/privacy'
+import { usePrivacyMode } from '../composables/usePrivacyMode'
 import { useToast } from '../composables/useToast'
-import ProxyDrawer, { type DrawerProxySubmit } from '../widgets/ProxyDrawer.vue'
+import ProxyModal, { type ProxyModalSubmit } from '../widgets/ProxyModal.vue'
 
 const { showToast } = useToast()
+const { privacyMode } = usePrivacyMode()
 
 const proxies = ref<ProxyRule[]>([])
 const filter = ref<ProxyFilter>('all')
 const query = ref('')
-const drawerOpen = ref(false)
+const modalOpen = ref(false)
 const editingRule = ref<ProxyRule | null>(null)
 const caddyPreview = ref<CaddyPreview | null>(null)
 
@@ -42,16 +45,18 @@ async function load() {
 }
 
 function openCreate() {
+  caddyPreview.value = null
   editingRule.value = null
-  drawerOpen.value = true
+  modalOpen.value = true
 }
 
 function openEdit(rule: ProxyRule) {
+  caddyPreview.value = null
   editingRule.value = rule
-  drawerOpen.value = true
+  modalOpen.value = true
 }
 
-async function onSubmitDrawer(payload: DrawerProxySubmit) {
+async function onSubmitModal(payload: ProxyModalSubmit) {
   try {
     if (payload.id) {
       await updateProxy(payload.id, {
@@ -80,7 +85,7 @@ async function onSubmitDrawer(payload: DrawerProxySubmit) {
       })
       showToast(`已新增 ${payload.name} 并生成 Caddyfile`)
     }
-    drawerOpen.value = false
+    modalOpen.value = false
     editingRule.value = null
     await load()
   } catch (err) {
@@ -122,6 +127,7 @@ async function onDelete(rule: ProxyRule) {
 
 async function openCaddyPreview() {
   try {
+    modalOpen.value = false
     caddyPreview.value = await previewCaddyfile()
   } catch (err) {
     showToast(err instanceof Error ? err.message : '读取预览失败')
@@ -177,13 +183,13 @@ onBeforeUnmount(() => {
             <td>
               <div class="rule-title strong-txt">{{ p.name }}</div>
               <div class="mono faint sub-host">
-                {{ p.host }}
+                {{ maskDomain(p.host, privacyMode) }}
                 <span v-if="p.extraHosts && p.extraHosts.length > 0">
-                  +{{ p.extraHosts.length }} ({{ p.extraHosts.join(', ') }})
+                  +{{ p.extraHosts.length }} ({{ p.extraHosts.map((h) => maskDomain(h, privacyMode)).join(', ') }})
                 </span>
               </div>
             </td>
-            <td class="mono">{{ p.target }}</td>
+            <td class="mono">{{ maskUrl(p.target, privacyMode) }}</td>
             <td>
               <span v-if="p.tempRemainingSec > 0" class="tag warn pill tnum">
                 临时 {{ formatCountdown(p.tempRemainingSec) }}
@@ -229,22 +235,24 @@ onBeforeUnmount(() => {
       <span class="mono">data/gen/Caddyfile 原子渲染</span>
     </div>
 
-    <ProxyDrawer
-      :open="drawerOpen"
+    <ProxyModal
+      :open="modalOpen"
       :presets="SERVICE_PRESETS"
       :editing="editingRule"
-      @close="drawerOpen = false"
-      @submit="onSubmitDrawer"
+      :privacy-mode="privacyMode"
+      @close="modalOpen = false"
+      @submit="onSubmitModal"
     />
 
-    <div v-if="caddyPreview" class="preview-backdrop" @click.self="caddyPreview = null">
-      <div class="preview-modal" role="dialog" aria-modal="true">
-        <div class="card-hd">
-          <h2>已生成 Caddyfile 预览（{{ caddyPreview.activeCount }} 条生效）</h2>
-          <div class="sp" />
+    <div v-if="caddyPreview" class="modal-backdrop" @click.self="caddyPreview = null">
+      <div class="modal-dialog" role="dialog" aria-modal="true">
+        <div class="modal-hd">
+          <h3>已生成 Caddyfile 预览（{{ caddyPreview.activeCount }} 条生效）</h3>
           <button type="button" class="btn sm subtle" @click="caddyPreview = null">关闭</button>
         </div>
-        <pre class="preview-code mono">{{ caddyPreview.content }}</pre>
+        <div class="modal-body">
+          <pre class="preview-code mono">{{ maskFreeText(caddyPreview.content, privacyMode) }}</pre>
+        </div>
       </div>
     </div>
   </div>
@@ -268,38 +276,15 @@ onBeforeUnmount(() => {
 }
 .sub-host {
   font-size: 11.5px;
-  word-break: break-all;
+  margin-top: 2px;
 }
 .preset-gap {
   margin-left: 6px;
 }
 .act-row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.preview-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--backdrop);
-  z-index: 45;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-.preview-modal {
-  width: 100%;
-  max-width: 720px;
-  max-height: 82vh;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--r-modal);
-  box-shadow: var(--shadow-pop);
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 .preview-code {
   margin: 0;

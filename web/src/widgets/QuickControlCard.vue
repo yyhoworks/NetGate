@@ -17,6 +17,7 @@ export interface QuickAlwaysItem {
 
 defineProps<{
   totalCount: number
+  activeCount: number
   adminItems: readonly QuickAdminItem[]
   alwaysItems: readonly QuickAlwaysItem[]
 }>()
@@ -31,7 +32,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="card span-7">
+  <div class="card span-8">
     <div class="card-hd">
       <h2>常用入口快捷控制</h2>
       <div class="sp" />
@@ -41,7 +42,7 @@ const emit = defineEmits<{
 
     <div class="sub-hd">
       <span>管理入口 · 临时放行 30 分钟</span>
-      <span class="faint sub-tip">到点自动关停</span>
+      <span class="faint sub-tip">点击下方按钮即开，到点自动关停</span>
     </div>
     <div class="temp-grid">
       <div
@@ -55,7 +56,7 @@ const emit = defineEmits<{
         <button
           type="button"
           class="btn sm full-btn tnum"
-          :class="item.tempRemainingSec > 0 ? 'danger' : 'subtle'"
+          :class="item.tempRemainingSec > 0 ? 'danger' : 'admin-cta'"
           @click="emit('toggleTemp', item.id, item.tempRemainingSec > 0)"
         >
           {{ item.tempRemainingSec > 0 ? `剩余 ${item.countdownText} · 关闭` : '临时开 30m' }}
@@ -91,6 +92,11 @@ const emit = defineEmits<{
         />
       </div>
     </div>
+
+    <div class="card-foot">
+      <span>已启用 {{ activeCount }} / {{ totalCount }} 条反代规则 · 双端口 :443 / :6888</span>
+      <button type="button" class="btn sm subtle" @click="emit('viewAll')">全部规则</button>
+    </div>
   </div>
 </template>
 
@@ -116,7 +122,7 @@ const emit = defineEmits<{
   gap: 10px;
 }
 .temp-tile {
-  padding: 10px 12px;
+  padding: 12px;
   gap: 6px;
 }
 .temp-tile.open {
@@ -132,7 +138,16 @@ const emit = defineEmits<{
 }
 .full-btn {
   width: 100%;
-  margin-top: 2px;
+  margin-top: auto;
+}
+.admin-cta {
+  background: var(--card);
+  border-color: var(--line-strong);
+  color: var(--ink);
+  font-weight: 600;
+}
+.admin-cta:hover {
+  background: var(--fill2);
 }
 .proxy-mini-grid {
   display: grid;
@@ -161,16 +176,19 @@ const emit = defineEmits<{
 .pm-host {
   font-size: 11.5px;
   color: var(--ink-faint);
-  margin-top: 1px;
 }
 .proxy-mini.is-off .pm-name {
-  color: var(--ink-faint);
   text-decoration: line-through;
+  color: var(--ink-faint);
 }
-@media (max-width: 900px) {
-  .temp-grid {
+@media (max-width: 960px) {
+  .temp-grid,
+  .proxy-mini-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+@media (max-width: 640px) {
+  .temp-grid,
   .proxy-mini-grid {
     grid-template-columns: 1fr;
   }

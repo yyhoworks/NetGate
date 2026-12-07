@@ -1,28 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
-  applyLuckyImport,
-  checkEngineUpdate,
-  clearDemoRules,
-  createBackup,
-  getSettings,
-  listBackups,
-  listEngines,
-  previewLuckyImport,
-  restoreBackup,
-  saveSettings,
-  testCloudflare,
-  testTelegram,
-  type BackupSnapshot,
-  type EngineStatus,
-  type LuckyImportPreview,
-  type SettingsPayload
+  applyLuckyImport, checkEngineUpdate, clearDemoRules, createBackup, getSettings,
+  listBackups, listEngines, previewLuckyImport, restoreBackup, saveSettings,
+  testCloudflare, testTelegram,
+  type BackupSnapshot, type EngineStatus, type LuckyImportPreview, type SettingsPayload
 } from '../api/client'
+import { maskDomain, maskFreeText, maskHostPort, maskSecretId, maskUrl } from '../adapters/privacy'
+import { usePrivacyMode } from '../composables/usePrivacyMode'
 import { useUnsavedGuard } from '../composables/useUnsavedGuard'
 import { useToast } from '../composables/useToast'
 import LuckyImportPanel, { type LuckyFormPayload } from '../widgets/LuckyImportPanel.vue'
 
 const { showToast } = useToast()
+const { privacyMode } = usePrivacyMode()
 
 const activeTab = ref<'creds' | 'notify' | 'lucky' | 'engines' | 'backup'>('creds')
 const form = ref<SettingsPayload>({
@@ -47,6 +38,9 @@ const testingTg = ref(false)
 const luckyLoading = ref(false)
 const luckyApplying = ref(false)
 const luckyPreview = ref<LuckyImportPreview | null>(null)
+const maskedLuckyProxies = computed(() => (luckyPreview.value?.proxies ?? []).map((p) => ({ ...p, host: maskDomain(p.host, privacyMode.value), target: maskUrl(p.target, privacyMode.value) })))
+const maskedLuckyTunnels = computed(() => (luckyPreview.value?.tunnels ?? []).map((t) => ({ ...t, forwardTarget: maskHostPort(t.forwardTarget, privacyMode.value) })))
+const maskedLuckyWarnings = computed(() => (luckyPreview.value?.warnings ?? []).map((w) => maskFreeText(w, privacyMode.value)))
 
 useUnsavedGuard(() => dirty.value)
 
@@ -57,9 +51,7 @@ async function loadAll() {
     engines.value = engs
     backups.value = snaps
     dirty.value = false
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : '加载设置失败')
-  }
+  } catch (err) { showToast(err instanceof Error ? err.message : '加载设置失败') }
 }
 
 async function onSave() {
@@ -68,36 +60,23 @@ async function onSave() {
     const saved = await saveSettings(form.value)
     form.value = { ...saved, cloudflareToken: '', telegramBotToken: '' }
     dirty.value = false
-    showToast(`设置已保存并热生效（主域名 ${saved.zoneName}）`)
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : '保存设置失败')
-  } finally {
-    saving.value = false
-  }
+    showToast(`设置已保存并热生效（主域名 ${maskDomain(saved.zoneName, privacyMode.value)}）`)
+  } catch (err) { showToast(err instanceof Error ? err.message : '保存设置失败') }
+  finally { saving.value = false }
 }
 
 async function onTestCloudflare() {
   testingCf.value = true
-  try {
-    const res = await testCloudflare()
-    showToast(res.message)
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : 'Cloudflare 连通性测试失败')
-  } finally {
-    testingCf.value = false
-  }
+  try { showToast((await testCloudflare()).message) }
+  catch (err) { showToast(err instanceof Error ? err.message : 'Cloudflare 连通性测试失败') }
+  finally { testingCf.value = false }
 }
 
 async function onTestTelegram() {
   testingTg.value = true
-  try {
-    const res = await testTelegram()
-    showToast(res.message)
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : 'Telegram 测试发送失败')
-  } finally {
-    testingTg.value = false
-  }
+  try { showToast((await testTelegram()).message) }
+  catch (err) { showToast(err instanceof Error ? err.message : 'Telegram 测试发送失败') }
+  finally { testingTg.value = false }
 }
 
 async function onClearDemo() {
@@ -106,9 +85,7 @@ async function onClearDemo() {
     const res = await clearDemoRules()
     backups.value = await listBackups()
     showToast(res.message)
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : '清空失败')
-  }
+  } catch (err) { showToast(err instanceof Error ? err.message : '清空失败') }
 }
 
 async function onLuckyPreview(payload: LuckyFormPayload) {
@@ -116,11 +93,8 @@ async function onLuckyPreview(payload: LuckyFormPayload) {
   try {
     luckyPreview.value = await previewLuckyImport(payload)
     showToast(`已读取 ${luckyPreview.value.proxies.length} 条反代、${luckyPreview.value.tunnels.length} 条打洞`)
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : '读取 Lucky 失败')
-  } finally {
-    luckyLoading.value = false
-  }
+  } catch (err) { showToast(err instanceof Error ? err.message : '读取 Lucky 失败') }
+  finally { luckyLoading.value = false }
 }
 
 async function onLuckyApply(payload: LuckyFormPayload) {
@@ -131,20 +105,13 @@ async function onLuckyApply(payload: LuckyFormPayload) {
     luckyPreview.value = null
     backups.value = await listBackups()
     showToast(res.message)
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : '导入失败')
-  } finally {
-    luckyApplying.value = false
-  }
+  } catch (err) { showToast(err instanceof Error ? err.message : '导入失败') }
+  finally { luckyApplying.value = false }
 }
 
 async function onCheckEngine(name: EngineStatus['name']) {
-  try {
-    const res = await checkEngineUpdate(name)
-    showToast(res.message)
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : '检查更新失败')
-  }
+  try { showToast((await checkEngineUpdate(name)).message) }
+  catch (err) { showToast(err instanceof Error ? err.message : '检查更新失败') }
 }
 
 async function onCreateBackup() {
@@ -153,9 +120,7 @@ async function onCreateBackup() {
     backupNote.value = ''
     backups.value = await listBackups()
     showToast(`已创建快照 ${snap.id}`)
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : '创建快照失败')
-  }
+  } catch (err) { showToast(err instanceof Error ? err.message : '创建快照失败') }
 }
 
 async function onRestoreBackup(id: string) {
@@ -164,9 +129,7 @@ async function onRestoreBackup(id: string) {
     const res = await restoreBackup(id)
     await loadAll()
     showToast(res.message)
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : '回滚失败')
-  }
+  } catch (err) { showToast(err instanceof Error ? err.message : '回滚失败') }
 }
 
 function formatKB(bytes: number): string {
@@ -194,22 +157,31 @@ onMounted(loadAll)
       </div>
     </div>
 
-    <div v-if="activeTab === 'creds'" class="card">
-      <div class="card-hd">
-        <h2>基础网络与 Cloudflare 凭据（保存即热生效，免 SSH）</h2>
-        <div class="sp" />
-        <span class="tag pill" :class="form.cloudflareTokenConfigured ? 'ok' : 'warn'">
-          {{ form.cloudflareTokenConfigured ? 'Cloudflare Token 已配置' : '待填写 Cloudflare Token' }}
-        </span>
-      </div>
+    <div v-if="activeTab === 'creds'" class="bento-row">
+      <div class="card span-7">
+        <div class="card-hd">
+          <h2>基础网络与 Cloudflare 凭据</h2>
+          <span class="layer-pill editable">可编辑</span>
+          <div class="sp" />
+          <span class="tag pill" :class="form.cloudflareTokenConfigured ? 'ok' : 'warn'">
+            {{ form.cloudflareTokenConfigured ? 'CF Token 已配置' : '待填写 CF Token' }}
+          </span>
+        </div>
 
-      <div class="form-narrow">
+        <div class="two-col">
+          <label class="field">
+            <span>主域名（Cloudflare Zone）</span>
+            <input v-if="privacyMode" :value="maskDomain(form.zoneName ?? '', true)" readonly class="inp mono" />
+            <input v-else v-model="form.zoneName" class="inp mono" placeholder="example.com" @input="dirty = true" />
+          </label>
+          <label class="field">
+            <span>IPv6 公网网卡名</span>
+            <input v-model="form.netInterface" class="inp mono" placeholder="eth0" @input="dirty = true" />
+          </label>
+        </div>
+
         <label class="field">
-          <span>主域名（Cloudflare Zone，例如 example.com）</span>
-          <input v-model="form.zoneName" class="inp mono" placeholder="example.com" @input="dirty = true" />
-        </label>
-        <label class="field">
-          <span>Cloudflare API Token（40 位，需 Zone:DNS:Edit；留空保持已存值）</span>
+          <span>Cloudflare API Token（需 Zone:DNS:Edit；留空保持已存值）</span>
           <input
             v-model="form.cloudflareToken"
             type="password"
@@ -219,35 +191,52 @@ onMounted(loadAll)
           />
         </label>
         <label class="field">
-          <span>IPv6 公网网卡名</span>
-          <input v-model="form.netInterface" class="inp mono" placeholder="eth0" @input="dirty = true" />
-        </label>
-        <label class="field">
           <span>爱快路由器地址（静态 DNAT 联动）</span>
-          <input v-model="form.ikuaiEndpoint" class="inp mono" @input="dirty = true" />
+          <input v-if="privacyMode" :value="maskUrl(form.ikuaiEndpoint ?? '', true)" readonly class="inp mono" />
+          <input v-else v-model="form.ikuaiEndpoint" class="inp mono" @input="dirty = true" />
         </label>
         <label class="field">
-          <span>跳板机 Webhook 回调（支持 GET 模板 #{ip} / #{port} / #{ipAddr} 或 JSON POST）</span>
-          <input v-model="form.webhookUrl" class="inp mono" @input="dirty = true" />
+          <span>跳板机 Webhook 回调（支持 #{ip} / #{port} / #{ipAddr}）</span>
+          <input v-if="privacyMode" :value="maskUrl(form.webhookUrl ?? '', true)" readonly class="inp mono" />
+          <input v-else v-model="form.webhookUrl" class="inp mono" @input="dirty = true" />
         </label>
-        <div class="actions">
-          <button type="button" class="btn pri" :disabled="!dirty || saving" @click="onSave">保存并热生效</button>
-          <button type="button" class="btn subtle" :disabled="testingCf" @click="onTestCloudflare">
+
+        <div class="card-foot">
+          <button type="button" class="btn sm ghost" :disabled="testingCf" @click="onTestCloudflare">
             {{ testingCf ? '检测中...' : '测试 Cloudflare 连通性' }}
           </button>
+          <button type="button" class="btn sm pri" :disabled="!dirty || saving" @click="onSave">保存并热生效</button>
+        </div>
+      </div>
+
+      <div class="card span-5">
+        <div class="card-hd">
+          <h2>凭据安全与热生效说明</h2>
+          <span class="layer-pill readonly">只读说明</span>
+        </div>
+        <div class="tile">
+          <strong>密钥零明文回传</strong>
+          <span class="faint">所有 API Token 仅以 0600 权限落盘到节点环境变量文件，前端页面绝不回显明文。</span>
+        </div>
+        <div>
+          <div class="hairline-row"><span class="muted">Cloudflare DNS-01 / DDNS</span><span class="tag pill" :class="form.cloudflareTokenConfigured ? 'ok' : 'warn'">{{ form.cloudflareTokenConfigured ? '就绪' : '未配置' }}</span></div>
+          <div class="hairline-row"><span class="muted">Telegram Bot 推送</span><span class="tag pill" :class="form.telegramConfigured ? 'ok' : ''">{{ form.telegramConfigured ? '就绪' : '未配置' }}</span></div>
+          <div class="hairline-row"><span class="muted">隐私脱敏截图模式</span><span class="tag pill" :class="privacyMode ? 'ok' : 'info'">{{ privacyMode ? '已开启（敏感输入锁定）' : '顶栏一键开关' }}</span></div>
         </div>
       </div>
     </div>
 
-    <div v-else-if="activeTab === 'notify'" class="card">
-      <div class="card-hd">
-        <h2>Telegram 通知渠道</h2>
-        <div class="sp" />
-        <span class="tag pill" :class="form.telegramConfigured ? 'ok' : ''">
-          {{ form.telegramConfigured ? 'Bot Token 已配置' : '未配置 Bot Token' }}
-        </span>
-      </div>
-      <div class="form-narrow">
+    <div v-else-if="activeTab === 'notify'" class="bento-row">
+      <div class="card span-7">
+        <div class="card-hd">
+          <h2>Telegram 通知渠道</h2>
+          <span class="layer-pill editable">可编辑</span>
+          <div class="sp" />
+          <span class="tag pill" :class="form.telegramConfigured ? 'ok' : ''">
+            {{ form.telegramConfigured ? 'Bot Token 已配置' : '未配置 Bot Token' }}
+          </span>
+        </div>
+
         <label class="field">
           <span>Telegram Bot Token（留空保持已存值）</span>
           <input
@@ -258,19 +247,36 @@ onMounted(loadAll)
             @input="dirty = true"
           />
         </label>
-        <label class="field">
-          <span>Telegram Chat ID</span>
-          <input v-model="form.telegramChatId" class="inp mono" placeholder="例如 123456789" @input="dirty = true" />
-        </label>
-        <label class="field">
-          <span>Telegram HTTP 代理地址（仅通知流量走代理，不污染 STUN）</span>
-          <input v-model="form.telegramProxyUrl" class="inp mono" @input="dirty = true" />
-        </label>
-        <div class="actions">
-          <button type="button" class="btn pri" :disabled="!dirty || saving" @click="onSave">保存设置</button>
-          <button type="button" class="btn subtle" :disabled="testingTg" @click="onTestTelegram">
+        <div class="two-col">
+          <label class="field">
+            <span>Telegram Chat ID</span>
+            <input v-if="privacyMode" :value="maskSecretId(form.telegramChatId ?? '', true)" readonly class="inp mono" />
+            <input v-else v-model="form.telegramChatId" class="inp mono" placeholder="例如 123456789" @input="dirty = true" />
+          </label>
+          <label class="field">
+            <span>HTTP 代理地址（仅通知走代理）</span>
+            <input v-if="privacyMode" :value="maskUrl(form.telegramProxyUrl ?? '', true)" readonly class="inp mono" />
+            <input v-else v-model="form.telegramProxyUrl" class="inp mono" @input="dirty = true" />
+          </label>
+        </div>
+
+        <div class="card-foot">
+          <button type="button" class="btn sm ghost" :disabled="testingTg" @click="onTestTelegram">
             {{ testingTg ? '发送中...' : '发送测试消息' }}
           </button>
+          <button type="button" class="btn sm pri" :disabled="!dirty || saving" @click="onSave">保存设置</button>
+        </div>
+      </div>
+
+      <div class="card span-5">
+        <div class="card-hd">
+          <h2>支持的通知模板占位符</h2>
+          <span class="layer-pill readonly">参考</span>
+        </div>
+        <div>
+          <div class="hairline-row"><code class="mono">#{ip}</code><span class="muted">最新公网打洞 IP</span></div>
+          <div class="hairline-row"><code class="mono">#{port}</code><span class="muted">最新公网打洞端口</span></div>
+          <div class="hairline-row"><code class="mono">#{ipAddr}</code><span class="muted">组合格式 ip:port</span></div>
         </div>
       </div>
     </div>
@@ -279,10 +285,11 @@ onMounted(loadAll)
       v-else-if="activeTab === 'lucky'"
       :loading="luckyLoading"
       :applying="luckyApplying"
-      :proxies="luckyPreview?.proxies ?? []"
-      :tunnels="luckyPreview?.tunnels ?? []"
-      :warnings="luckyPreview?.warnings ?? []"
+      :proxies="maskedLuckyProxies"
+      :tunnels="maskedLuckyTunnels"
+      :warnings="maskedLuckyWarnings"
       :has-preview="luckyPreview !== null"
+      :privacy-mode="privacyMode"
       @preview="onLuckyPreview"
       @apply="onLuckyApply"
       @invalidate="luckyPreview = null"
@@ -332,15 +339,13 @@ onMounted(loadAll)
 
 <style scoped>
 .settings-wrap { display: flex; flex-direction: column; gap: 16px; }
-.dirty-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  background: var(--warn-soft); color: var(--warn); border-radius: 14px;
-  padding: 10px 14px; font-size: 12.5px; font-weight: 500;
-}
-.dirty-acts, .row-acts, .actions { display: flex; align-items: center; gap: 8px; }
+.dirty-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--warn-soft); color: var(--warn); border-radius: 14px; padding: 10px 14px; font-size: 12.5px; font-weight: 500; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dirty-acts, .row-acts { display: flex; align-items: center; gap: 8px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
 .ver-gap { margin-left: 8px; }
 .note-inp { width: 180px; }
 .snap-meta { min-width: 0; }
 .strong-txt { font-weight: 600; }
+@media (max-width: 640px) { .two-col { grid-template-columns: 1fr; } }
 </style>

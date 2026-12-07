@@ -6,6 +6,7 @@ const props = defineProps<{
   open: boolean
   title: string
   snippet: string
+  privacyMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -16,9 +17,12 @@ const emit = defineEmits<{
 const qrDataUrl = ref('')
 
 watch(
-  () => [props.open, props.snippet] as const,
-  async ([isOpen, text]) => {
-    if (!isOpen || !text) return
+  () => [props.open, props.snippet, props.privacyMode] as const,
+  async ([isOpen, text, masked]) => {
+    if (!isOpen || !text || masked) {
+      qrDataUrl.value = ''
+      return
+    }
     qrDataUrl.value = await QRCode.toDataURL(text, { margin: 1, width: 136 })
   },
   { immediate: true }
@@ -35,8 +39,14 @@ watch(
       <div class="export-grid">
         <pre class="code-box mono">{{ snippet }}</pre>
         <div class="qr-card">
-          <img v-if="qrDataUrl" :src="qrDataUrl" alt="客户端连接二维码" width="124" height="124" />
-          <span class="faint">扫码导入当前端口</span>
+          <template v-if="privacyMode">
+            <span class="tag warn pill">二维码已隐藏</span>
+            <span class="faint qr-tip">关闭顶栏「隐藏隐私」后可扫码导入</span>
+          </template>
+          <template v-else>
+            <img v-if="qrDataUrl" :src="qrDataUrl" alt="客户端连接二维码" width="124" height="124" />
+            <span class="faint">扫码导入当前端口</span>
+          </template>
         </div>
       </div>
       <div class="modal-foot">
@@ -104,9 +114,13 @@ watch(
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   font-size: 11px;
+  min-height: 144px;
+  text-align: center;
 }
+.qr-tip { line-height: 1.4; }
 .modal-foot {
   display: flex;
   justify-content: flex-end;

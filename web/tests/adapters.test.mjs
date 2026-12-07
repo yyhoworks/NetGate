@@ -8,6 +8,16 @@ import {
   filterProxies,
   formatCountdown
 } from '../src/adapters/formatters.ts'
+import {
+  maskDomain,
+  maskEmail,
+  maskFreeText,
+  maskHostPort,
+  maskIpv4,
+  maskIpv6,
+  maskSecretId,
+  maskUrl
+} from '../src/adapters/privacy.ts'
 
 test('servicePresets resolves known presets and falls back to custom', () => {
   assert.ok(SERVICE_PRESETS.length >= 6)
@@ -75,4 +85,35 @@ test('formatters compute countdown, cert ratio, and proxy filters cleanly', () =
   assert.equal(filterProxies(sample, 'temp', '').length, 1)
   assert.equal(filterProxies(sample, 'off', '').length, 1)
   assert.equal(filterProxies(sample, 'all', 'emby').length, 1)
+})
+
+test('privacy helpers redact sensitive values when active and preserve raw values when inactive', () => {
+  assert.equal(maskDomain('emby.example.com', false), 'emby.example.com')
+  assert.equal(maskDomain('emby.example.com', true), 'emby.••••••')
+  assert.equal(maskDomain('*.example.com', true), '*.••••••')
+  assert.equal(maskDomain('example.com', true), '••••••.•••')
+
+  assert.equal(maskIpv6('2001:db8:cafe:1::db20', true), '2001:db8:••••:••••::••••')
+  assert.equal(maskIpv6('2001:db8::1', true), '2001:db8:••••:••••::••••')
+  assert.equal(maskIpv6('::ffff:192.0.2.42', true), '::ffff:•••.•••.•••.•••')
+  assert.equal(maskIpv6('[2001:db8::1]:6888', true), '[2001:db8:••••:••••::••••]:••••')
+  assert.equal(maskIpv4('192.168.1.88', true), '192.168.•••.•••')
+  assert.equal(maskIpv4('198.51.100.24', true), '•••.•••.•••.•••')
+  assert.equal(maskHostPort('198.51.100.24:44812', true), '•••.•••.•••.•••:••••')
+  assert.equal(maskUrl('https://hook.example.test:8443/sync?token=DEMO', true), 'https://hook.••••••:••••/•••?•••')
+  assert.equal(maskUrl('https://[2001:db8::1]:6888/api?k=1', true), 'https://[2001:db8:••••:••••::••••]:••••/•••?•••')
+  assert.equal(maskEmail('admin@example.com', true), 'a***@••••••')
+  assert.equal(maskSecretId('1002345678', true), '••••••••78')
+
+  assert.equal(maskFreeText('2001:db8::1', true), '2001:db8:••••:••••::••••')
+  assert.equal(maskFreeText('2001:db8::abcd:1234', true), '2001:db8:••••:••••::••••')
+  assert.equal(maskFreeText('::ffff:192.0.2.42', true), '::ffff:•••.•••.•••.•••')
+  assert.equal(
+    maskFreeText('url: https://hook.example.test/private-path?token=DEMO_TOKEN', true),
+    'url: https://hook.••••••/•••?•••'
+  )
+  const redactedLog = maskFreeText('写入 data/gen/ddns-go.yaml 主域名 emby.example.com 地址 2001:db8:cafe:1::1', true)
+  assert.match(redactedLog, /data\/gen\/ddns-go\.yaml/)
+  assert.match(redactedLog, /emby\.••••••/)
+  assert.doesNotMatch(redactedLog, /cafe|example\.com/)
 })

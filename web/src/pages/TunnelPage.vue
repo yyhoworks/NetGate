@@ -10,14 +10,19 @@ import {
   type TunnelRule
 } from '../api/client'
 import { buildClientExportSnippet } from '../adapters/clientExport'
+import { maskDomain, maskFreeText, maskHostPort } from '../adapters/privacy'
+import { copyTextSafely } from '../composables/useClipboard'
+import { usePrivacyMode } from '../composables/usePrivacyMode'
 import { useToast } from '../composables/useToast'
 import ClientExportModal from '../widgets/ClientExportModal.vue'
-import TunnelDrawer, { type DrawerTunnelSubmit } from '../widgets/TunnelDrawer.vue'
+import TunnelModal, { type TunnelModalSubmit } from '../widgets/TunnelModal.vue'
 
 const { showToast } = useToast()
+const { privacyMode } = usePrivacyMode()
+
 const tunnels = ref<TunnelRule[]>([])
 const proxies = ref<ProxyRule[]>([])
-const drawerOpen = ref(false)
+const modalOpen = ref(false)
 const editingTunnel = ref<TunnelRule | null>(null)
 const exportOpen = ref(false)
 const exportTitle = ref('')
@@ -39,12 +44,12 @@ async function load() {
 
 function openCreate() {
   editingTunnel.value = null
-  drawerOpen.value = true
+  modalOpen.value = true
 }
 
 function openEdit(rule: TunnelRule) {
   editingTunnel.value = rule
-  drawerOpen.value = true
+  modalOpen.value = true
 }
 
 function openExport(rule: TunnelRule) {
@@ -63,7 +68,7 @@ function openExport(rule: TunnelRule) {
   exportOpen.value = true
 }
 
-async function onSubmitDrawer(payload: DrawerTunnelSubmit) {
+async function onSubmitModal(payload: TunnelModalSubmit) {
   try {
     if (payload.id) {
       await updateTunnel(payload.id, {
@@ -96,7 +101,7 @@ async function onSubmitDrawer(payload: DrawerTunnelSubmit) {
       })
       showToast(`已新增打洞通道 ${payload.name}`)
     }
-    drawerOpen.value = false
+    modalOpen.value = false
     editingTunnel.value = null
     await load()
   } catch (err) {
@@ -125,8 +130,9 @@ async function onDelete(rule: TunnelRule) {
   }
 }
 
-function copyText(text: string) {
-  navigator.clipboard?.writeText(text).catch(() => {})
+async function copyText(text: string) {
+  const ok = await copyTextSafely(text)
+  if (!ok) { showToast('复制失败，请手动选中配置文本复制'); return }
   showToast('已复制客户端连接配置')
   exportOpen.value = false
 }
@@ -163,14 +169,21 @@ onMounted(load)
               <div class="mono faint sub-txt">{{ t.stunServer }}</div>
             </td>
             <td class="mono tnum">{{ t.protocol }} :{{ t.lanPort }}</td>
-            <td class="mono tnum">{{ t.enabled && t.publicIp ? `${t.publicIp}:${t.publicPort}` : '等待上报' }}</td>
-            <td class="mono tnum">{{ t.forwardTarget }}</td>
+            <td class="mono tnum">
+              {{ t.enabled && t.publicIp ? maskHostPort(`${t.publicIp}:${t.publicPort}`, privacyMode) : '等待上报' }}
+            </td>
+            <td class="mono tnum">{{ maskHostPort(t.forwardTarget, privacyMode) }}</td>
             <td>
               <div class="tag-list">
                 <span v-for="s in t.syncTargets" :key="s" class="tag">{{ s }}</span>
               </div>
               <div v-if="t.dnsARecords.length || t.dnsTxtRecords.length" class="mono faint sub-txt">
-                {{ [...t.dnsARecords.map((h) => `A:${h}`), ...t.dnsTxtRecords.map((h) => `TXT:${h}`)].join(' · ') }}
+                {{
+                  [
+                    ...t.dnsARecords.map((h) => `A:${maskDomain(h, privacyMode)}`),
+                    ...t.dnsTxtRecords.map((h) => `TXT:${maskDomain(h, privacyMode)}`)
+                  ].join(' · ')
+                }}
               </div>
             </td>
             <td class="num">
@@ -182,7 +195,7 @@ onMounted(load)
                   class="btn sm subtle"
                   @click="openExport(t)"
                 >
-                  导出
+                  导出配置
                 </button>
                 <button type="button" class="btn sm subtle" @click="onDelete(t)">删除</button>
                 <button
@@ -201,40 +214,40 @@ onMounted(load)
       </table>
     </div>
 
-    <TunnelDrawer
-      :open="drawerOpen"
-      :editing="editingTunnel"
-      @close="drawerOpen = false"
-      @submit="onSubmitDrawer"
-    />
+    <div class="card-foot">
+      <span>端口变化触发事务管道：爱快静态 DNAT → Cloudflare A/TXT → Webhook → Telegram</span>
+      <span class="mono">Natter 仅发心跳保活，不转发业务流量</span>
+    </div>
+
+    <TunnelModal :open="modalOpen" :editing="editingTunnel" :privacy-mode="privacyMode" @close="modalOpen = false" @submit="onSubmitModal" />
+
     <ClientExportModal
       :open="exportOpen"
       :title="exportTitle"
-      :snippet="exportSnippet"
+      :snippet="maskFreeText(exportSnippet, privacyMode)"
+      :privacy-mode="privacyMode"
       @close="exportOpen = false"
-      @copy="copyText"
+      @copy="() => copyText(exportSnippet)"
     />
   </div>
 </template>
 
 <style scoped>
-.off-gap {
-  margin-left: 6px;
+.tag-list {
+  display: inline-flex;
+  gap: 5px;
+  flex-wrap: wrap;
 }
 .sub-txt {
   font-size: 11.5px;
-  margin-top: 2px;
-  word-break: break-all;
+  margin-top: 3px;
 }
-.tag-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.off-gap {
+  margin-left: 6px;
 }
 .row-acts {
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 6px;
 }
 </style>

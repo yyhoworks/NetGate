@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeftRight, Globe, LayoutGrid, List, Lock, PanelLeft, Settings } from '@lucide/vue'
+import { ArrowLeftRight, Eye, EyeOff, Globe, LayoutGrid, List, Lock, PanelLeft, Settings } from '@lucide/vue'
+import { maskFreeText } from './adapters/privacy'
+import { usePrivacyMode } from './composables/usePrivacyMode'
 import { useToast } from './composables/useToast'
 import logoUrl from './assets/logo.png'
 
 const route = useRoute()
 const router = useRouter()
-const { toastMessage, toastVisible } = useToast()
+const { toastMessage, toastVisible, showToast } = useToast()
+const { privacyMode, togglePrivacyMode } = usePrivacyMode()
 
 const dark = ref(false)
 const miniSide = ref(false)
@@ -48,6 +51,11 @@ function toggleSide() {
 function setWidth(wide: boolean) {
   wideMode.value = wide
   document.documentElement.dataset.width = wide ? 'wide' : 'std'
+}
+
+function onTogglePrivacy() {
+  togglePrivacyMode()
+  showToast(privacyMode.value ? '已开启隐私脱敏模式，全站敏感信息已打码，可安心截图' : '已恢复明文显示')
 }
 </script>
 
@@ -101,6 +109,18 @@ function setWidth(wide: boolean) {
         <div class="topbar-inner">
           <h1 class="page-title">{{ pageTitle }}</h1>
           <div class="sp" />
+          <button
+            type="button"
+            class="btn sm privacy-btn"
+            :class="{ on: privacyMode }"
+            :aria-pressed="privacyMode"
+            title="一键隐藏全站域名、IP、邮箱与凭据，方便截图分享"
+            @click="onTogglePrivacy"
+          >
+            <EyeOff v-if="privacyMode" :size="14" />
+            <Eye v-else :size="14" />
+            <span>{{ privacyMode ? '隐私已隐藏' : '隐藏隐私' }}</span>
+          </button>
           <div class="seg sm" title="切换内容区最大宽度">
             <button type="button" :class="{ on: !wideMode }" @click="setWidth(false)">1280px</button>
             <button type="button" :class="{ on: wideMode }" @click="setWidth(true)">1480px</button>
@@ -109,11 +129,19 @@ function setWidth(wide: boolean) {
         </div>
       </header>
       <main class="content">
+        <div v-if="privacyMode" class="privacy-banner">
+          <div class="privacy-msg">
+            <span class="privacy-dot" />
+            <strong>隐私脱敏截图模式已开启</strong>
+            <span class="privacy-sub">全站域名、IPv6/IPv4、打洞端口、内网后端、邮箱、Webhook 与日志均已自动去敏。</span>
+          </div>
+          <button type="button" class="btn sm privacy-restore" @click="onTogglePrivacy">恢复明文</button>
+        </div>
         <RouterView />
       </main>
     </div>
 
-    <div class="toast" :class="{ show: toastVisible }">{{ toastMessage }}</div>
+    <div class="toast" :class="{ show: toastVisible }">{{ maskFreeText(toastMessage, privacyMode) }}</div>
   </div>
 </template>
 
