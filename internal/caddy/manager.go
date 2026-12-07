@@ -59,6 +59,9 @@ func (m *Manager) Apply(proxies []store.ProxyRule, now time.Time) (int, error) {
 	hasBin := m.caddyBin != "" && fileExists(m.caddyBin)
 	if hasBin {
 		cmd := exec.Command(m.caddyBin, "validate", "--config", tmp, "--adapter", "caddyfile")
+		if os.Getenv("CF_API_TOKEN") == "" {
+			cmd.Env = append(os.Environ(), "CF_API_TOKEN=netgate_validate_placeholder")
+		}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			_ = os.Remove(tmp)
 			return 0, fmt.Errorf("caddy validate failed: %s: %w", string(out), err)
