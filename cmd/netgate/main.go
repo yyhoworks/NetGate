@@ -22,7 +22,7 @@ import (
 	webui "github.com/yyhoworks/netgate/web"
 )
 
-const version = "0.3.0-mvp"
+var version = "0.1.0"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
