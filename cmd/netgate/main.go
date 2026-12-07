@@ -39,17 +39,24 @@ func main() {
 	runServe(os.Args[1:])
 }
 
+func envOrDefault(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	rootDir := fs.String("root", "./data", "NetGate runtime root directory")
-	listenAddr := fs.String("listen", "127.0.0.1:8080", "HTTP listen address")
-	caddyBin := fs.String("caddy-bin", "", "Path to upstream caddy binary (optional)")
-	natterBin := fs.String("natter-bin", "", "Path to upstream natter.py script (optional)")
-	ddnsBin := fs.String("ddns-bin", "", "Path to upstream ddns-go binary (optional)")
-	reloadCaddy := fs.Bool("reload-caddy", false, "Invoke caddy reload after atomic Caddyfile swap")
-	zoneName := fs.String("zone", "example.com", "Primary DNS zone name")
-	netIface := fs.String("iface", "eth0", "Network interface for local IPv6 DDNS")
-	seedDemo := fs.Bool("seed-demo", false, "Seed sanitized demo records if database is empty")
+	rootDir := fs.String("root", envOrDefault("NETGATE_ROOT", "./data"), "NetGate runtime root directory")
+	listenAddr := fs.String("listen", envOrDefault("NETGATE_LISTEN", "127.0.0.1:8080"), "HTTP listen address")
+	caddyBin := fs.String("caddy-bin", envOrDefault("NETGATE_CADDY_BIN", ""), "Path to upstream caddy binary (optional)")
+	natterBin := fs.String("natter-bin", envOrDefault("NETGATE_NATTER_BIN", ""), "Path to upstream natter.py script (optional)")
+	ddnsBin := fs.String("ddns-bin", envOrDefault("NETGATE_DDNS_BIN", ""), "Path to upstream ddns-go binary (optional)")
+	reloadCaddy := fs.Bool("reload-caddy", os.Getenv("NETGATE_RELOAD_CADDY") == "true", "Invoke caddy reload after atomic Caddyfile swap")
+	zoneName := fs.String("zone", envOrDefault("NETGATE_ZONE", "example.com"), "Primary DNS zone name")
+	netIface := fs.String("iface", envOrDefault("NETGATE_IFACE", "eth0"), "Network interface for local IPv6 DDNS")
+	seedDemo := fs.Bool("seed-demo", os.Getenv("NETGATE_SEED_DEMO") == "true", "Seed sanitized demo records if database is empty")
 	_ = fs.Parse(args)
 
 	dbPath := filepath.Join(*rootDir, "netgate.db")

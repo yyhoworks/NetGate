@@ -1,0 +1,16 @@
+[Unit]
+Description=ddns-go IPv6 Synchronizer (NetGate Managed)
+After=network-online.target netgate.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=GOGC=30
+Environment=GOMEMLIMIT=24MiB
+ExecStart=/opt/netgate/bin/ddns-go -l 127.0.0.1:9876 -f 300 -c /opt/netgate/data/gen/ddns-go.yaml -noweb
+Restart=always
+RestartSec=2
+MemoryMax=48M
+
+[Install]
+WantedBy=multi-user.target

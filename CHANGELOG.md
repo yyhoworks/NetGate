@@ -2,6 +2,13 @@
 
 All notable changes to NetGate are documented in this file.
 
+## [v0.1.1] - 2026-12-07
+
+### Added
+- **Universal One-Line Installer (`scripts/install.sh`)**: POSIX `sh` installer supporting both **Alpine Linux (OpenRC)** and **Debian / Ubuntu (systemd)** on `amd64` / `arm64`, with automatic SHA-256 verification, `--proxy`, `--with-engines` (Caddy + Cloudflare DNS, Natter, ddns-go), `--zone`, `--listen`, and `--uninstall [--purge]`.
+- **Unified Env-Driven Configuration**: `cmd/netgate` now reads `NETGATE_ROOT`, `NETGATE_LISTEN`, `NETGATE_ZONE`, `NETGATE_IFACE`, `NETGATE_CADDY_BIN`, `NETGATE_NATTER_BIN`, `NETGATE_DDNS_BIN`, `NETGATE_RELOAD_CADDY`, and `NETGATE_SEED_DEMO` directly from `/opt/netgate/etc/secrets.env` so editing one file configures everything without modifying service scripts.
+- **Systemd Templates & Full Config Guide**: Added `deploy/systemd/{netgate,caddy,ddns-go,natter@}.service`, `deploy/secrets.env.example`, and step-by-step configuration handbook `docs/CONFIGURATION.md`, plus copy-paste quick-install instructions in `README.md`.
+
 ## [v0.1.0] - 2026-12-07
 
 ### Added

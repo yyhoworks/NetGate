@@ -6,8 +6,44 @@
 
 <p align="center">
   轻量、模块化、支持三内核独立升级的家庭网络外网入口控制面<br />
-  <strong>Go + Vue 3.5 单二进制 · 实测 11 MB 常驻内存 · 适配 256MB Alpine Linux（零 Docker）</strong>
+  <strong>Go + Vue 3.5 单二进制 · 实测 8.5–11 MB 常驻内存 · 适配 256MB Alpine / Debian（零 Docker）</strong>
 </p>
+
+---
+
+## 一键安装（Alpine Linux & Debian / Ubuntu）
+
+自动识别 `amd64 / arm64` 架构与 `OpenRC / systemd` 服务管理器，下载 Release 二进制并自动校验 `SHA-256`：
+
+**Alpine Linux（以 `root` 执行，如无 `curl` 先运行 `apk add curl ca-certificates`）**：
+```sh
+curl -fsSL https://raw.githubusercontent.com/yyhoworks/NetGate/main/scripts/install.sh | sh
+```
+
+**Debian / Ubuntu**：
+```bash
+curl -fsSL https://raw.githubusercontent.com/yyhoworks/NetGate/main/scripts/install.sh | sudo sh
+```
+
+> **进阶选项**：
+> - 连同上游三内核（Caddy Cloudflare 版 + Natter + ddns-go）一并安装并指定域名：
+>   ```sh
+>   curl -fsSL https://raw.githubusercontent.com/yyhoworks/NetGate/main/scripts/install.sh | sh -s -- --zone example.com --with-engines
+>   ```
+> - 下载阶段临时走局域网代理（不污染运行环境）：追加 `--proxy http://192.168.1.3:7890`
+> - 卸载（默认保留数据）：`curl -fsSL https://raw.githubusercontent.com/yyhoworks/NetGate/main/scripts/install.sh | sh -s -- --uninstall`
+
+## 3 步完成配置
+
+1. **编辑统一配置文件** `/opt/netgate/etc/secrets.env`（权限 `0600`，完整字段见 [deploy/secrets.env.example](deploy/secrets.env.example)）：
+   - 填写 `NETGATE_ZONE="你的主域名"` 与 `CF_API_TOKEN="你的 Cloudflare DNS:Edit 40位 Token"`；
+   - 如向非信任网段暴露管理端口，建议同时填写 `NETGATE_ADMIN_TOKEN` 与 `NETGATE_HOOK_TOKEN`。
+2. **重启生效**：
+   - Alpine：`rc-service netgate restart`
+   - Debian / Ubuntu：`sudo systemctl restart netgate`
+3. **打开 Web 控制台**：浏览器访问 `http://<节点IP>:8080`，添加反向代理、配置临时放行 30 分钟入口与备份快照。
+
+> 完整图文/命令配置步骤（含三内核启停、Natter 回调脚本、路由器静态内核 DNAT 与运维命令对照）请查看：**[安装与配置指南（docs/CONFIGURATION.md）](docs/CONFIGURATION.md)**。
 
 ---
 
@@ -19,29 +55,11 @@
 - **控制面与前端**：Go (`CGO_ENABLED=0`) 单二进制内嵌 `Vue 3.5 + TypeScript + Vite` 静态前端（纯语义实色 CSS，支持亮/暗双主题，零 Tailwind / 零重型 UI 库）
 - **在线热备份与原子替换**：SQLite WAL 在线 `VACUUM INTO` 热备份 + 事务表回滚（自动留存回滚前保护快照）+ 上游二进制 SHA-256 流式校验与原子替换回滚
 
-## 快速开始
-
-### 1. 本地体验（沙箱演示模式）
+## 本地体验（Windows / macOS / Linux 沙箱）
 
 ```bash
-# 下载对应平台 Release 二进制或本地编译
 ./netgate serve --root ./data --listen 127.0.0.1:8080 --seed-demo
 ```
-
-浏览器打开 `http://127.0.0.1:8080`。
-
-### 2. Alpine Linux 256MB 节点部署
-
-推荐全量自包含根目录 `/opt/netgate/{bin,data,etc,run}`，直接使用仓库内 [deploy/openrc/](deploy/openrc/) 模板（已配置 `supervise-daemon` 与 `GOMEMLIMIT` / `GOGC` 防 OOM）：
-
-```bash
-# 生产或局域网暴露监听时，强烈建议在 /opt/netgate/etc/secrets.env 配置鉴权与凭据（0600 权限）
-NETGATE_ADMIN_TOKEN=<your-strong-admin-token>
-NETGATE_HOOK_TOKEN=<your-strong-hook-token>
-CF_API_TOKEN=<your-cloudflare-40char-token>
-```
-
-> **安全说明**：默认监听 `127.0.0.1:8080`；如需对局域网开放管理口（例如 `--listen 192.168.1.12:8080`），请设置 `NETGATE_ADMIN_TOKEN`（Bearer Token 鉴权）与 `NETGATE_HOOK_TOKEN`（STUN 回调鉴权）。
 
 ## 开发与全仓门禁
 
@@ -59,6 +77,8 @@ powershell -File scripts/verify.ps1
 
 ## 工程文档
 
+- **安装与配置手册**：[docs/CONFIGURATION.md](docs/CONFIGURATION.md)
+- 配置环境变量模板：[deploy/secrets.env.example](deploy/secrets.env.example)
 - 开发与 AI 协作总纲：[AGENTS.md](AGENTS.md)
 - 视觉规范与 Token 体系：[DESIGN.md](DESIGN.md)
 - 分层架构与 Alpine 运行态：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

@@ -5,7 +5,7 @@
 description="NetGate Control Plane"
 supervisor=supervise-daemon
 command="/opt/netgate/bin/netgate"
-command_args="serve --root /opt/netgate/data --listen 127.0.0.1:8080 --caddy-bin /opt/netgate/bin/caddy --natter-bin /opt/netgate/bin/natter.py --ddns-bin /opt/netgate/bin/ddns-go --reload-caddy=true"
+command_args="serve"
 export GOGC="40"
 export GOMEMLIMIT="32MiB"
 respawn_delay=2
