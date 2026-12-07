@@ -63,6 +63,7 @@ func runServe(args []string) {
 	genDir := filepath.Join(*rootDir, "gen")
 	caddyDataDir := filepath.Join(*rootDir, "caddy")
 	backupDir := filepath.Join(*rootDir, "backup")
+	vault := store.OpenSecretVault(filepath.Join(*rootDir, "secrets.env"))
 
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -76,24 +77,36 @@ func runServe(args []string) {
 		}
 	}
 
-	cm := caddy.NewManager(genDir, *caddyBin, *zoneName, *reloadCaddy)
+	// Prefer UI-saved zone/interface in SQLite if user configured them in WebUI
+	effectiveZone := *zoneName
+	effectiveIface := *netIface
+	if savedCfg, err := st.GetSettings(); err == nil {
+		if savedCfg.ZoneName != "" && savedCfg.ZoneName != "example.com" {
+			effectiveZone = savedCfg.ZoneName
+		}
+		if savedCfg.NetInterface != "" && savedCfg.NetInterface != "eth0" {
+			effectiveIface = savedCfg.NetInterface
+		}
+	}
+
+	cm := caddy.NewManager(genDir, *caddyBin, effectiveZone, *reloadCaddy)
 	if proxies, err := st.ListProxies(time.Now()); err == nil {
 		if _, err := cm.Apply(proxies, time.Now()); err != nil {
 			log.Printf("initial caddy render warning: %v", err)
 		}
 	}
 
-	cfToken := os.Getenv("CF_API_TOKEN")
+	cfToken := vault.Get("CF_API_TOKEN")
 	cfCli := cloudflare.NewClient(cfToken)
 	dm := ddns.NewManager(genDir, ddns.Config{
-		NetInterface: *netIface,
-		Domains:      []string{"*." + *zoneName, "*.ipv6." + *zoneName},
+		NetInterface: effectiveIface,
+		Domains:      []string{"*." + effectiveZone, "*.ipv6." + effectiveZone},
 		CFToken:      cfToken,
 	})
 	if err := dm.Apply(); err != nil {
 		log.Printf("initial ddns-go render warning: %v", err)
 	}
-	proc := pipeline.NewProcessor(st, cfCli, *zoneName)
+	proc := pipeline.NewProcessor(st, cfCli, effectiveZone)
 	bm := updater.NewBackupManager(backupDir, genDir, version, st)
 	em := updater.NewEngineManager(updater.EnginePaths{
 		Caddy:  *caddyBin,
@@ -108,10 +121,11 @@ func runServe(args []string) {
 
 	srv := api.NewServer(api.ServerOptions{
 		Version:      version,
-		ZoneName:     *zoneName,
+		ZoneName:     effectiveZone,
 		AdminToken:   os.Getenv("NETGATE_ADMIN_TOKEN"),
 		HookToken:    os.Getenv("NETGATE_HOOK_TOKEN"),
 		Store:        st,
+		Secrets:      vault,
 		Caddy:        cm,
 		Ddns:         dm,
 		Cloudflare:   cfCli,

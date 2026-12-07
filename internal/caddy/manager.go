@@ -33,8 +33,17 @@ func (m *Manager) GeneratedPath() string {
 	return filepath.Join(m.genDir, "Caddyfile")
 }
 
+func (m *Manager) SetZone(zoneName string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.opts = DefaultRenderOptions(zoneName)
+}
+
 func (m *Manager) Preview(proxies []store.ProxyRule, now time.Time) (string, int, error) {
-	return RenderCaddyfile(proxies, now, m.opts)
+	m.mu.Lock()
+	opts := m.opts
+	m.mu.Unlock()
+	return RenderCaddyfile(proxies, now, opts)
 }
 
 // Apply renders data/gen/Caddyfile.tmp, validates via caddy if installed,

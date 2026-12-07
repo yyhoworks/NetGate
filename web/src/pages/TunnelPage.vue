@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { listProxies, listTunnels, updateTunnel, type ProxyRule, type TunnelRule } from '../api/client'
+import {
+  createTunnel,
+  deleteTunnel,
+  listProxies,
+  listTunnels,
+  updateTunnel,
+  type ProxyRule,
+  type TunnelRule
+} from '../api/client'
 import { buildClientExportSnippet } from '../adapters/clientExport'
 import { useToast } from '../composables/useToast'
 import ClientExportModal from '../widgets/ClientExportModal.vue'
+import TunnelDrawer, { type DrawerTunnelSubmit } from '../widgets/TunnelDrawer.vue'
 
 const { showToast } = useToast()
 const tunnels = ref<TunnelRule[]>([])
 const proxies = ref<ProxyRule[]>([])
+const drawerOpen = ref(false)
 const exportOpen = ref(false)
 const exportTitle = ref('')
 const exportSnippet = ref('')
@@ -42,6 +52,17 @@ function openExport(rule: TunnelRule) {
   exportOpen.value = true
 }
 
+async function onCreate(payload: DrawerTunnelSubmit) {
+  try {
+    await createTunnel(payload)
+    drawerOpen.value = false
+    await load()
+    showToast(`已新增打洞通道 ${payload.name}`)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '新增通道失败')
+  }
+}
+
 async function onToggle(rule: TunnelRule) {
   try {
     await updateTunnel(rule.id, !rule.enabled)
@@ -49,6 +70,17 @@ async function onToggle(rule: TunnelRule) {
     showToast(`${rule.name} 已${rule.enabled ? '停用' : '启用'}`)
   } catch (err) {
     showToast(err instanceof Error ? err.message : '切换通道失败')
+  }
+}
+
+async function onDelete(rule: TunnelRule) {
+  if (!window.confirm(`确定删除打洞通道「${rule.name}」吗？`)) return
+  try {
+    await deleteTunnel(rule.id)
+    await load()
+    showToast(`已删除 ${rule.name}`)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '删除通道失败')
   }
 }
 
@@ -67,6 +99,7 @@ onMounted(load)
       <h2>STUN 打洞与爱快静态内核 DNAT</h2>
       <div class="sp" />
       <span class="tag ok pill">Natter 仅保活 · 零用户态折返</span>
+      <button type="button" class="btn sm pri" @click="drawerOpen = true">+ 新增通道</button>
     </div>
 
     <div class="tbl-wrap">
@@ -78,7 +111,7 @@ onMounted(load)
             <th>公网打洞地址</th>
             <th>爱快静态 DNAT 直通目标</th>
             <th>联动目标</th>
-            <th class="num">导出 / 开关</th>
+            <th class="num">操作 / 开关</th>
           </tr>
         </thead>
         <tbody>
@@ -103,6 +136,7 @@ onMounted(load)
                 >
                   导出连接
                 </button>
+                <button type="button" class="btn sm subtle" @click="onDelete(t)">删除</button>
                 <button
                   type="button"
                   class="sw"
@@ -119,6 +153,7 @@ onMounted(load)
       </table>
     </div>
 
+    <TunnelDrawer :open="drawerOpen" @close="drawerOpen = false" @submit="onCreate" />
     <ClientExportModal
       :open="exportOpen"
       :title="exportTitle"

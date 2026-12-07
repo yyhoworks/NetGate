@@ -45,9 +45,15 @@ curl -fsSL https://raw.githubusercontent.com/yyhoworks/NetGate/main/scripts/inst
 
 ---
 
-## 二、核心配置：只需改一份 `/opt/netgate/etc/secrets.env`
+## 二、零终端配置：直接在 Web 控制台完成（推荐）
 
-安装脚本会自动生成权限为 `0600` 的配置文件 `/opt/netgate/etc/secrets.env`（完整模板见 [deploy/secrets.env.example](../deploy/secrets.env.example)）。**所有运行参数与敏感凭据都在这一个文件里配置，无需手改 OpenRC/systemd 脚本。**
+安装完后直接打开 `http://<节点内网IP>:8080`：
+1. 进入 **「系统设置 → 基础与凭据」**：直接填写 **主域名**、**Cloudflare API Token**（`Zone → DNS → Edit`，40 位；保存时写入 `0600` 权限 `/opt/netgate/data/secrets.env`，绝不回显明文并**免重启热生效**）、**IPv6 网卡名**、**爱快地址**与 **Webhook**；
+2. 进入 **「系统设置 → 通知渠道」**：直接配置 **Telegram Bot Token / Chat ID / 代理地址**；
+3. **Lucky 老用户迁移**：进入 **「系统设置 → 从 Lucky 导入」**，输入现网 Lucky 地址（含端口及安全入口）与临时 `OpenToken`，点击 **「1. 读取并预览」** 核对后点击 **「2. 确认安全导入」**（默认勾选全部导入为停用态且导入前自动打快照，100% 不影响现网）；
+4. **手动管理规则**：在 **「反向代理」** 点 `+ 新增反代`（含常用服务预设），在 **「打洞直通」** 点 `+ 新增通道`。
+
+> 如需通过命令行或部署脚本统一管理启动参数（如监听端口、`NETGATE_ADMIN_TOKEN` 鉴权开关等），也可直接编辑 `/opt/netgate/etc/secrets.env`（完整模板见 [deploy/secrets.env.example](../deploy/secrets.env.example)）：
 
 ```sh
 vi /opt/netgate/etc/secrets.env

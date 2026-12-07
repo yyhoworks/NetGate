@@ -16,6 +16,10 @@ export type CaddyPreview = components['schemas']['CaddyPreviewResponse']
 export type ConfigPreview = components['schemas']['ConfigPreviewResponse']
 export type ActionResult = components['schemas']['ActionResult']
 export type BackupSnapshot = components['schemas']['BackupSnapshot']
+export type TunnelRuleInput = components['schemas']['TunnelRuleInput']
+export type LuckyImportRequest = components['schemas']['LuckyImportRequest']
+export type LuckyImportPreview = components['schemas']['LuckyImportPreview']
+export type LuckyImportResult = components['schemas']['LuckyImportResult']
 
 export const apiClient = createClient<paths>({
   baseUrl: './api/v1'
@@ -76,6 +80,12 @@ export async function listTunnels(): Promise<TunnelRule[]> {
   return data.items
 }
 
+export async function createTunnel(body: TunnelRuleInput): Promise<TunnelRule> {
+  const { data, error } = await apiClient.POST('/tunnels', { body })
+  if (error || !data) throw new Error('新增打洞通道失败')
+  return data
+}
+
 export async function updateTunnel(id: string, enabled: boolean): Promise<TunnelRule> {
   const { data, error } = await apiClient.PATCH('/tunnels/{id}', {
     params: { path: { id } },
@@ -83,6 +93,13 @@ export async function updateTunnel(id: string, enabled: boolean): Promise<Tunnel
   })
   if (error || !data) throw new Error('更新打洞通道失败')
   return data
+}
+
+export async function deleteTunnel(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE('/tunnels/{id}', {
+    params: { path: { id } }
+  })
+  if (error) throw new Error('删除打洞通道失败')
 }
 
 export async function reportTunnelEvent(body: TunnelHookPayload): Promise<TunnelHookResult> {
@@ -164,5 +181,17 @@ export async function restoreBackup(id: string): Promise<ActionResult> {
     params: { path: { id } }
   })
   if (error || !data) throw new Error('回滚快照失败')
+  return data
+}
+
+export async function previewLuckyImport(body: LuckyImportRequest): Promise<LuckyImportPreview> {
+  const { data, error } = await apiClient.POST('/import/lucky/preview', { body })
+  if (error || !data) throw new Error('读取 Lucky 规则失败，请检查地址、安全入口与 OpenToken')
+  return data
+}
+
+export async function applyLuckyImport(body: LuckyImportRequest): Promise<LuckyImportResult> {
+  const { data, error } = await apiClient.POST('/import/lucky/apply', { body })
+  if (error || !data) throw new Error('导入 Lucky 规则失败')
   return data
 }

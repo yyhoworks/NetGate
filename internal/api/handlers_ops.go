@@ -18,6 +18,21 @@ func (s *Server) handleListTunnels(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
+	var in store.TunnelRuleInput
+	if err := decodeJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	created, err := s.store.CreateTunnel(in)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_ = s.store.AppendLog("STUN", "ok", fmt.Sprintf("新增打洞通道 %s (%s :%d -> %s)", created.Name, created.Protocol, created.LanPort, created.ForwardTarget), 8, s.now())
+	writeJSON(w, http.StatusCreated, created)
+}
+
 func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
@@ -38,6 +53,21 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.store.AppendLog("STUN", "info", fmt.Sprintf("通道 %s 已%s（请在宿主机 OpenRC 启停对应 Natter 实例）", updated.Name, stateText), 8, s.now())
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	existing, err := s.store.GetTunnel(id)
+	if err != nil {
+		mapStoreErr(w, err)
+		return
+	}
+	if err := s.store.DeleteTunnel(id); err != nil {
+		mapStoreErr(w, err)
+		return
+	}
+	_ = s.store.AppendLog("STUN", "info", fmt.Sprintf("已删除打洞通道 %s", existing.Name), 6, s.now())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleTunnelHook(w http.ResponseWriter, r *http.Request) {
@@ -167,6 +197,10 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.secrets != nil {
+		cfg.CloudflareTokenConfigured = s.secrets.Get("CF_API_TOKEN") != ""
+		cfg.TelegramConfigured = s.secrets.Get("TG_BOT_TOKEN") != ""
+	}
 	writeJSON(w, http.StatusOK, cfg)
 }
 
@@ -176,11 +210,57 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
 	saved, err := s.store.SaveSettings(in)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	_ = s.store.AppendLog("SYS", "ok", "系统集成设置已原子保存", 12, s.now())
+
+	secretUpdates := map[string]string{}
+	if in.CloudflareToken != "" {
+		secretUpdates["CF_API_TOKEN"] = in.CloudflareToken
+	}
+	if in.TelegramBotToken != "" {
+		secretUpdates["TG_BOT_TOKEN"] = in.TelegramBotToken
+	}
+	if in.TelegramChatID != "" {
+		secretUpdates["TG_CHAT_ID"] = in.TelegramChatID
+	}
+	if s.secrets != nil && len(secretUpdates) > 0 {
+		if err := s.secrets.SetMany(secretUpdates); err != nil {
+			writeErr(w, http.StatusInternalServerError, "persist secrets failed: "+err.Error())
+			return
+		}
+	}
+
+	// Hot-apply zone, interface, and Cloudflare token immediately without restart
+	s.zoneName = saved.ZoneName
+	if s.caddy != nil {
+		s.caddy.SetZone(saved.ZoneName)
+		if proxies, err := s.store.ListProxies(s.now()); err == nil {
+			_, _ = s.caddy.Apply(proxies, s.now())
+		}
+	}
+	if s.pipeline != nil {
+		s.pipeline.SetZone(saved.ZoneName)
+	}
+	cfTok := ""
+	if s.secrets != nil {
+		cfTok = s.secrets.Get("CF_API_TOKEN")
+		saved.CloudflareTokenConfigured = cfTok != ""
+		saved.TelegramConfigured = s.secrets.Get("TG_BOT_TOKEN") != ""
+	}
+	if s.cf != nil && cfTok != "" {
+		s.cf.SetToken(cfTok)
+	}
+	if s.ddns != nil {
+		s.ddns.UpdateConfig(saved.NetInterface, []string{"*." + saved.ZoneName, "*.ipv6." + saved.ZoneName}, cfTok)
+		_ = s.ddns.Apply()
+	}
+
+	_ = s.store.AppendLog("SYS", "ok", "系统与凭据配置已保存并热生效（主域名 "+saved.ZoneName+"）", 16, s.now())
 	writeJSON(w, http.StatusOK, saved)
 }

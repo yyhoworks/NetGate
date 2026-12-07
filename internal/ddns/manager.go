@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 type Config struct {
@@ -15,6 +16,7 @@ type Config struct {
 }
 
 type Manager struct {
+	mu     sync.Mutex
 	genDir string
 	cfg    Config
 }
@@ -33,19 +35,39 @@ func (m *Manager) GeneratedPath() string {
 	return filepath.Join(m.genDir, "ddns-go.yaml")
 }
 
-func (m *Manager) PreviewYAML() string {
-	masked := "<UNSET_ENV_CF_API_TOKEN>"
-	if strings.TrimSpace(m.cfg.CFToken) != "" {
-		masked = "******** (loaded from CF_API_TOKEN)"
+func (m *Manager) UpdateConfig(iface string, domains []string, token string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if strings.TrimSpace(iface) != "" {
+		m.cfg.NetInterface = strings.TrimSpace(iface)
 	}
-	return renderYAML(m.cfg.NetInterface, m.cfg.Domains, masked)
+	if len(domains) > 0 {
+		m.cfg.Domains = domains
+	}
+	if strings.TrimSpace(token) != "" {
+		m.cfg.CFToken = strings.TrimSpace(token)
+	}
+}
+
+func (m *Manager) PreviewYAML() string {
+	m.mu.Lock()
+	cfg := m.cfg
+	m.mu.Unlock()
+	masked := "<UNSET_ENV_CF_API_TOKEN>"
+	if strings.TrimSpace(cfg.CFToken) != "" {
+		masked = "******** (已安全配置)"
+	}
+	return renderYAML(cfg.NetInterface, cfg.Domains, masked)
 }
 
 func (m *Manager) Apply() error {
+	m.mu.Lock()
+	cfg := m.cfg
+	m.mu.Unlock()
 	if err := os.MkdirAll(m.genDir, 0o755); err != nil {
 		return fmt.Errorf("create gen dir: %w", err)
 	}
-	content := renderYAML(m.cfg.NetInterface, m.cfg.Domains, m.cfg.CFToken)
+	content := renderYAML(cfg.NetInterface, cfg.Domains, cfg.CFToken)
 	dst := m.GeneratedPath()
 	tmp := dst + ".tmp"
 	if err := os.WriteFile(tmp, []byte(content), 0o600); err != nil {

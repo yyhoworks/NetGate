@@ -118,7 +118,8 @@ export interface paths {
         /** List STUN NAT1 hole-punching tunnels */
         get: operations["listTunnels"];
         put?: never;
-        post?: never;
+        /** Create a new STUN NAT1 hole-punching tunnel rule from UI */
+        post: operations["createTunnel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -135,7 +136,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete a STUN tunnel rule */
+        delete: operations["deleteTunnel"];
         options?: never;
         head?: never;
         /** Enable or disable a STUN tunnel rule */
@@ -313,6 +315,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/import/lucky/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read-only preview of reverse proxy and STUN rules from a Lucky OpenToken API */
+        post: operations["previewLuckyImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/import/lucky/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Safely import previewed Lucky rules into SQLite (creates pre-import backup snapshot) */
+        post: operations["applyLuckyImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;
@@ -390,6 +426,49 @@ export interface components {
             sizeBytes: number;
             fileCount: number;
         };
+        LuckyImportRequest: {
+            baseUrl: string;
+            openToken: string;
+            forceDisabled: boolean;
+            clearDemoFirst: boolean;
+        };
+        LuckyImportProxyItem: {
+            name: string;
+            host: string;
+            target: string;
+            /** @enum {string} */
+            mode: "always" | "admin" | "other";
+            originalEnabled: boolean;
+            willEnable: boolean;
+            websocket: boolean;
+            tlsInsecureSkipVerify: boolean;
+            exists: boolean;
+        };
+        LuckyImportTunnelItem: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            protocol: "TCP" | "UDP";
+            lanPort: number;
+            forwardTarget: string;
+            originalEnabled: boolean;
+            willEnable: boolean;
+            exists: boolean;
+        };
+        LuckyImportPreview: {
+            proxies: components["schemas"]["LuckyImportProxyItem"][];
+            tunnels: components["schemas"]["LuckyImportTunnelItem"][];
+            warnings: string[];
+        };
+        LuckyImportResult: {
+            ok: boolean;
+            backupId: string;
+            importedProxies: number;
+            skippedProxies: number;
+            importedTunnels: number;
+            skippedTunnels: number;
+            message: string;
+        };
         ProxyRule: {
             id: string;
             name: string;
@@ -437,6 +516,15 @@ export interface components {
             enabled: boolean;
             syncTargets: string[];
         };
+        TunnelRuleInput: {
+            name: string;
+            /** @enum {string} */
+            protocol: "TCP" | "UDP";
+            lanPort: number;
+            forwardTarget: string;
+            enabled?: boolean;
+            syncTargets?: string[];
+        };
         DdnsRecord: {
             /** @enum {string} */
             recordType: "AAAA" | "A" | "TXT";
@@ -473,11 +561,19 @@ export interface components {
             logs: components["schemas"]["ActivityLog"][];
         };
         SettingsPayload: {
+            zoneName: string;
+            netInterface: string;
             ikuaiEndpoint: string;
             webhookUrl: string;
             telegramProxyUrl: string;
+            telegramChatId?: string;
             ddnsIntervalSec: number;
             cloudflareTokenConfigured?: boolean;
+            telegramConfigured?: boolean;
+            /** @description Write-only Cloudflare API Token (omitted/empty keeps current token) */
+            cloudflareToken?: string;
+            /** @description Write-only Telegram Bot Token (omitted/empty keeps current token) */
+            telegramBotToken?: string;
         };
     };
     responses: never;
@@ -688,6 +784,52 @@ export interface operations {
                     "application/json": {
                         items: components["schemas"]["TunnelRule"][];
                     };
+                };
+            };
+        };
+    };
+    createTunnel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Created tunnel */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelRule"];
+                };
+            };
+        };
+    };
+    deleteTunnel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
                 };
             };
         };
@@ -971,6 +1113,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    previewLuckyImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LuckyImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Preview payload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LuckyImportPreview"];
+                };
+            };
+        };
+    };
+    applyLuckyImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LuckyImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Import summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LuckyImportResult"];
                 };
             };
         };

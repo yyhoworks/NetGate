@@ -122,11 +122,15 @@ func (s *Store) ListTunnels() ([]TunnelRule, error) {
 
 func (s *Store) GetSettings() (Settings, error) {
 	cfg := Settings{
+		ZoneName:                  "example.com",
+		NetInterface:              "eth0",
 		IkuaiEndpoint:             "http://192.168.1.1",
 		WebhookURL:                "https://hook.example.test/port-sync",
 		TelegramProxyURL:          "http://192.168.1.3:7890",
+		TelegramChatID:            os.Getenv("TG_CHAT_ID"),
 		DdnsIntervalSec:           300,
 		CloudflareTokenConfigured: os.Getenv("CF_API_TOKEN") != "",
+		TelegramConfigured:        os.Getenv("TG_BOT_TOKEN") != "",
 	}
 	rows, err := s.db.Query(`SELECT key, value FROM settings`)
 	if err != nil {
@@ -139,12 +143,22 @@ func (s *Store) GetSettings() (Settings, error) {
 			return cfg, err
 		}
 		switch k {
+		case "zone_name":
+			if strings.TrimSpace(v) != "" {
+				cfg.ZoneName = v
+			}
+		case "net_interface":
+			if strings.TrimSpace(v) != "" {
+				cfg.NetInterface = v
+			}
 		case "ikuai_endpoint":
 			cfg.IkuaiEndpoint = v
 		case "webhook_url":
 			cfg.WebhookURL = v
 		case "telegram_proxy_url":
 			cfg.TelegramProxyURL = v
+		case "telegram_chat_id":
+			cfg.TelegramChatID = v
 		case "ddns_interval_sec":
 			var sec int
 			if _, err := fmt.Sscanf(v, "%d", &sec); err == nil && sec >= 60 {
@@ -159,10 +173,21 @@ func (s *Store) SaveSettings(cfg Settings) (Settings, error) {
 	if cfg.DdnsIntervalSec < 60 || cfg.DdnsIntervalSec > 3600 {
 		return Settings{}, errors.New("ddnsIntervalSec must be between 60 and 3600")
 	}
+	zone := strings.TrimSpace(strings.ToLower(cfg.ZoneName))
+	if zone == "" {
+		zone = "example.com"
+	}
+	iface := strings.TrimSpace(cfg.NetInterface)
+	if iface == "" {
+		iface = "eth0"
+	}
 	pairs := map[string]string{
+		"zone_name":          zone,
+		"net_interface":      iface,
 		"ikuai_endpoint":     strings.TrimSpace(cfg.IkuaiEndpoint),
 		"webhook_url":        strings.TrimSpace(cfg.WebhookURL),
 		"telegram_proxy_url": strings.TrimSpace(cfg.TelegramProxyURL),
+		"telegram_chat_id":   strings.TrimSpace(cfg.TelegramChatID),
 		"ddns_interval_sec":  fmt.Sprintf("%d", cfg.DdnsIntervalSec),
 	}
 	tx, err := s.db.Begin()

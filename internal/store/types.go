@@ -92,9 +92,24 @@ type ActivityLog struct {
 }
 
 type Settings struct {
+	ZoneName                  string `json:"zoneName"`
+	NetInterface              string `json:"netInterface"`
 	IkuaiEndpoint             string `json:"ikuaiEndpoint"`
 	WebhookURL                string `json:"webhookUrl"`
 	TelegramProxyURL          string `json:"telegramProxyUrl"`
+	TelegramChatID            string `json:"telegramChatId,omitempty"`
 	DdnsIntervalSec           int    `json:"ddnsIntervalSec"`
 	CloudflareTokenConfigured bool   `json:"cloudflareTokenConfigured"`
+	TelegramConfigured        bool   `json:"telegramConfigured"`
+	CloudflareToken           string `json:"cloudflareToken,omitempty"`
+	TelegramBotToken          string `json:"telegramBotToken,omitempty"`
+}
+
+type TunnelRuleInput struct {
+	Name          string   `json:"name"`
+	Protocol      string   `json:"protocol"`
+	LanPort       int      `json:"lanPort"`
+	ForwardTarget string   `json:"forwardTarget"`
+	Enabled       *bool    `json:"enabled,omitempty"`
+	SyncTargets   []string `json:"syncTargets,omitempty"`
 }

@@ -1,29 +1,39 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import {
+  applyLuckyImport,
   checkEngineUpdate,
   createBackup,
   getSettings,
   listBackups,
   listEngines,
+  previewLuckyImport,
   restoreBackup,
   saveSettings,
   type BackupSnapshot,
   type EngineStatus,
+  type LuckyImportPreview,
   type SettingsPayload
 } from '../api/client'
 import { useUnsavedGuard } from '../composables/useUnsavedGuard'
 import { useToast } from '../composables/useToast'
+import LuckyImportPanel, { type LuckyFormPayload } from '../widgets/LuckyImportPanel.vue'
 
 const { showToast } = useToast()
 
-const activeTab = ref<'creds' | 'notify' | 'engines' | 'backup'>('creds')
+const activeTab = ref<'creds' | 'notify' | 'lucky' | 'engines' | 'backup'>('creds')
 const form = ref<SettingsPayload>({
+  zoneName: 'example.com',
+  netInterface: 'eth0',
   ikuaiEndpoint: 'http://192.168.1.1',
   webhookUrl: 'https://hook.example.test/port-sync',
   telegramProxyUrl: 'http://192.168.1.3:7890',
+  telegramChatId: '',
   ddnsIntervalSec: 300,
-  cloudflareTokenConfigured: false
+  cloudflareTokenConfigured: false,
+  telegramConfigured: false,
+  cloudflareToken: '',
+  telegramBotToken: ''
 })
 const engines = ref<EngineStatus[]>([])
 const backups = ref<BackupSnapshot[]>([])
@@ -31,12 +41,16 @@ const backupNote = ref('')
 const dirty = ref(false)
 const saving = ref(false)
 
+const luckyLoading = ref(false)
+const luckyApplying = ref(false)
+const luckyPreview = ref<LuckyImportPreview | null>(null)
+
 useUnsavedGuard(() => dirty.value)
 
 async function loadAll() {
   try {
     const [cfg, engs, snaps] = await Promise.all([getSettings(), listEngines(), listBackups()])
-    form.value = cfg
+    form.value = { ...cfg, cloudflareToken: '', telegramBotToken: '' }
     engines.value = engs
     backups.value = snaps
     dirty.value = false
@@ -48,13 +62,41 @@ async function loadAll() {
 async function onSave() {
   saving.value = true
   try {
-    form.value = await saveSettings(form.value)
+    const saved = await saveSettings(form.value)
+    form.value = { ...saved, cloudflareToken: '', telegramBotToken: '' }
     dirty.value = false
-    showToast('系统设置已原子保存至 SQLite')
+    showToast(`设置已保存并热生效（主域名 ${saved.zoneName}）`)
   } catch (err) {
     showToast(err instanceof Error ? err.message : '保存设置失败')
   } finally {
     saving.value = false
+  }
+}
+
+async function onLuckyPreview(payload: LuckyFormPayload) {
+  luckyLoading.value = true
+  try {
+    luckyPreview.value = await previewLuckyImport(payload)
+    showToast(`已读取 ${luckyPreview.value.proxies.length} 条反代、${luckyPreview.value.tunnels.length} 条打洞`)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '读取 Lucky 失败')
+  } finally {
+    luckyLoading.value = false
+  }
+}
+
+async function onLuckyApply(payload: LuckyFormPayload) {
+  if (!window.confirm('确认导入以上 Lucky 规则吗？系统会自动先留存一份当前快照。')) return
+  luckyApplying.value = true
+  try {
+    const res = await applyLuckyImport(payload)
+    luckyPreview.value = null
+    backups.value = await listBackups()
+    showToast(res.message)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '导入失败')
+  } finally {
+    luckyApplying.value = false
   }
 }
 
@@ -99,8 +141,9 @@ onMounted(loadAll)
 <template>
   <div class="settings-wrap">
     <div class="tabs">
-      <button type="button" :class="{ on: activeTab === 'creds' }" @click="activeTab = 'creds'">集成凭据</button>
+      <button type="button" :class="{ on: activeTab === 'creds' }" @click="activeTab = 'creds'">基础与凭据</button>
       <button type="button" :class="{ on: activeTab === 'notify' }" @click="activeTab = 'notify'">通知渠道</button>
+      <button type="button" :class="{ on: activeTab === 'lucky' }" @click="activeTab = 'lucky'">从 Lucky 导入</button>
       <button type="button" :class="{ on: activeTab === 'engines' }" @click="activeTab = 'engines'">引擎升级 ({{ engines.length }})</button>
       <button type="button" :class="{ on: activeTab === 'backup' }" @click="activeTab = 'backup'">备份恢复 ({{ backups.length }})</button>
     </div>
@@ -109,20 +152,38 @@ onMounted(loadAll)
       <span>当前页面有尚未保存的更改（离开前将由 unsavedGuard 拦截确认）</span>
       <div class="dirty-acts">
         <button type="button" class="btn sm subtle" @click="loadAll">放弃更改</button>
-        <button type="button" class="btn sm pri" :disabled="saving" @click="onSave">保存设置</button>
+        <button type="button" class="btn sm pri" :disabled="saving" @click="onSave">保存并热生效</button>
       </div>
     </div>
 
     <div v-if="activeTab === 'creds'" class="card">
       <div class="card-hd">
-        <h2>集成凭据（窄表单锁宽 520px）</h2>
+        <h2>基础网络与 Cloudflare 凭据（保存即热生效，免 SSH）</h2>
         <div class="sp" />
         <span class="tag pill" :class="form.cloudflareTokenConfigured ? 'ok' : 'warn'">
-          {{ form.cloudflareTokenConfigured ? 'CF_API_TOKEN 已注入' : '待配置环境变量 CF_API_TOKEN' }}
+          {{ form.cloudflareTokenConfigured ? 'Cloudflare Token 已配置' : '待填写 Cloudflare Token' }}
         </span>
       </div>
 
       <div class="form-narrow">
+        <label class="field">
+          <span>主域名（同步作用于 Caddy 泛域名证书、DDNS 与打洞解析）</span>
+          <input v-model="form.zoneName" class="inp mono" placeholder="example.com" @input="dirty = true" />
+        </label>
+        <label class="field">
+          <span>Cloudflare API Token（40 位，需 Zone:DNS:Edit；留空保持已存值）</span>
+          <input
+            v-model="form.cloudflareToken"
+            type="password"
+            class="inp mono"
+            :placeholder="form.cloudflareTokenConfigured ? '已安全保存（留空则不修改）' : '输入 40 位 Cloudflare API Token'"
+            @input="dirty = true"
+          />
+        </label>
+        <label class="field">
+          <span>IPv6 公网网卡名</span>
+          <input v-model="form.netInterface" class="inp mono" placeholder="eth0" @input="dirty = true" />
+        </label>
         <label class="field">
           <span>爱快路由器地址（静态 DNAT 联动）</span>
           <input v-model="form.ikuaiEndpoint" class="inp mono" @input="dirty = true" />
@@ -136,16 +197,36 @@ onMounted(loadAll)
           <input v-model.number="form.ddnsIntervalSec" type="number" min="60" max="3600" class="inp mono tnum" @input="dirty = true" />
         </label>
         <div class="actions">
-          <button type="button" class="btn pri" :disabled="!dirty || saving" @click="onSave">保存设置</button>
+          <button type="button" class="btn pri" :disabled="!dirty || saving" @click="onSave">保存并热生效</button>
         </div>
       </div>
     </div>
 
     <div v-else-if="activeTab === 'notify'" class="card">
-      <div class="card-hd"><h2>通知渠道</h2></div>
+      <div class="card-hd">
+        <h2>Telegram 通知渠道</h2>
+        <div class="sp" />
+        <span class="tag pill" :class="form.telegramConfigured ? 'ok' : ''">
+          {{ form.telegramConfigured ? 'Bot Token 已配置' : '未配置 Bot Token' }}
+        </span>
+      </div>
       <div class="form-narrow">
         <label class="field">
-          <span>Telegram Bot 代理地址（仅通知流量走代理，不污染 STUN）</span>
+          <span>Telegram Bot Token（留空保持已存值）</span>
+          <input
+            v-model="form.telegramBotToken"
+            type="password"
+            class="inp mono"
+            :placeholder="form.telegramConfigured ? '已安全保存（留空则不修改）' : '输入 Bot Token'"
+            @input="dirty = true"
+          />
+        </label>
+        <label class="field">
+          <span>Telegram Chat ID</span>
+          <input v-model="form.telegramChatId" class="inp mono" placeholder="例如 123456789" @input="dirty = true" />
+        </label>
+        <label class="field">
+          <span>Telegram HTTP 代理地址（仅通知流量走代理，不污染 STUN）</span>
           <input v-model="form.telegramProxyUrl" class="inp mono" @input="dirty = true" />
         </label>
         <div class="actions">
@@ -153,6 +234,18 @@ onMounted(loadAll)
         </div>
       </div>
     </div>
+
+    <LuckyImportPanel
+      v-else-if="activeTab === 'lucky'"
+      :loading="luckyLoading"
+      :applying="luckyApplying"
+      :proxies="luckyPreview?.proxies ?? []"
+      :tunnels="luckyPreview?.tunnels ?? []"
+      :warnings="luckyPreview?.warnings ?? []"
+      :has-preview="luckyPreview !== null"
+      @preview="onLuckyPreview"
+      @apply="onLuckyApply"
+    />
 
     <div v-else-if="activeTab === 'engines'" class="card">
       <div class="card-hd">
@@ -165,7 +258,7 @@ onMounted(loadAll)
           <span v-if="eng.binaryPath" class="mono faint ver-gap">{{ eng.binaryPath }}</span>
         </div>
         <div class="row-acts">
-          <span class="tag pill" :class="eng.running ? 'ok' : 'warn'">{{ eng.running ? '正常' : '未运行' }}</span>
+          <span class="tag pill" :class="eng.running ? 'ok' : 'warn'">{{ eng.running ? '运行中' : '已停机' }}</span>
           <button type="button" class="btn sm ghost" @click="onCheckEngine(eng.name)">检查更新</button>
         </div>
       </div>

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,7 @@ type Record struct {
 }
 
 type Client struct {
+	mu      sync.RWMutex
 	token   string
 	baseURL string
 	http    *http.Client
@@ -42,8 +44,23 @@ func (c *Client) WithBaseURL(u string) *Client {
 	return c
 }
 
+func (c *Client) SetToken(token string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.token = strings.TrimSpace(token)
+	c.mu.Unlock()
+}
+
 func (c *Client) Configured() bool {
-	return c != nil && c.token != ""
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	ok := c.token != ""
+	c.mu.RUnlock()
+	return ok
 }
 
 func (c *Client) UpsertRecord(ctx context.Context, zoneName string, rec Record) (bool, error) {
@@ -138,7 +155,10 @@ func (c *Client) doJSON(ctx context.Context, method, endpoint string, body any, 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	c.mu.RLock()
+	tok := c.token
+	c.mu.RUnlock()
+	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.http.Do(req)

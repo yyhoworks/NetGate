@@ -48,6 +48,15 @@ func NewProcessor(st *store.Store, cf *cloudflare.Client, zoneName string) *Proc
 	}
 }
 
+func (p *Processor) SetZone(zoneName string) {
+	if p == nil || strings.TrimSpace(zoneName) == "" {
+		return
+	}
+	p.mu.Lock()
+	p.zoneName = strings.TrimSpace(zoneName)
+	p.mu.Unlock()
+}
+
 func (p *Processor) HandleTunnelHook(ctx context.Context, in HookInput) (HookResult, error) {
 	if in.TunnelID == "" || strings.TrimSpace(in.PublicIP) == "" || in.PublicPort < 1 || in.PublicPort > 65535 {
 		return HookResult{}, fmt.Errorf("invalid tunnel hook payload")

@@ -33,17 +33,15 @@ curl -fsSL https://raw.githubusercontent.com/yyhoworks/NetGate/main/scripts/inst
 > - 下载阶段临时走局域网代理（不污染运行环境）：追加 `--proxy http://192.168.1.3:7890`
 > - 卸载（默认保留数据）：`curl -fsSL https://raw.githubusercontent.com/yyhoworks/NetGate/main/scripts/install.sh | sh -s -- --uninstall`
 
-## 3 步完成配置
+## 3 步完成配置（全程浏览器 UI 操作，无需 SSH）
 
-1. **编辑统一配置文件** `/opt/netgate/etc/secrets.env`（权限 `0600`，完整字段见 [deploy/secrets.env.example](deploy/secrets.env.example)）：
-   - 填写 `NETGATE_ZONE="你的主域名"` 与 `CF_API_TOKEN="你的 Cloudflare DNS:Edit 40位 Token"`；
-   - 如向非信任网段暴露管理端口，建议同时填写 `NETGATE_ADMIN_TOKEN` 与 `NETGATE_HOOK_TOKEN`。
-2. **重启生效**：
-   - Alpine：`rc-service netgate restart`
-   - Debian / Ubuntu：`sudo systemctl restart netgate`
-3. **打开 Web 控制台**：浏览器访问 `http://<节点IP>:8080`，添加反向代理、配置临时放行 30 分钟入口与备份快照。
+1. **打开 Web 控制台**：安装完成后直接浏览器访问 `http://<节点IP>:8080`。
+2. **在「系统设置 → 基础与凭据」填写配置**：直接输入主域名（如 `example.com`）、Cloudflare API Token（40 位 `Zone:DNS:Edit`，只写不回显、`0600` 原子落盘并**免重启热生效**）、IPv6 网卡名与 Telegram 通知。
+3. **配置或迁移规则**：
+   - 新建用户：在「反向代理」点 **+ 新增反代**（内置 Emby / PVE / NAS / 爱快 / qB 预设），在「打洞直通」点 **+ 新增通道**；
+   - **Lucky 老用户**：直接在 **「系统设置 → 从 Lucky 导入」** 填 Lucky 地址与临时 `OpenToken`，先只读预览再一键安全迁入（默认全部导入为停用态，零影响现网，且自动先打回滚快照）。
 
-> 完整图文/命令配置步骤（含三内核启停、Natter 回调脚本、路由器静态内核 DNAT 与运维命令对照）请查看：**[安装与配置指南（docs/CONFIGURATION.md）](docs/CONFIGURATION.md)**。
+> 进阶环境变量与三内核启停/路由静态 DNAT 手册请查看：**[安装与配置指南（docs/CONFIGURATION.md）](docs/CONFIGURATION.md)**。
 
 ---
 

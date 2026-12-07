@@ -2,6 +2,16 @@
 
 All notable changes to NetGate are documented in this file.
 
+## [v0.2.0] - 2026-12-07
+
+### Added
+- **Full Browser-Based Configuration (Zero SSH Required After Install)**:
+  - Configure primary DNS zone (`zoneName`), IPv6 interface (`netInterface`), write-only `Cloudflare API Token`, `Telegram Bot Token` / `Chat ID` / HTTP proxy, and router/webhook endpoints directly from WebUI **「系统设置」**; secrets persist atomically into `0600` `<root>/secrets.env` (never echoed back to browser) and hot-apply immediately to Caddy, `ddns-go`, Cloudflare client, and STUN pipeline without restarting.
+  - Added full STUN tunnel creation & deletion (`POST /api/v1/tunnels`, `DELETE /api/v1/tunnels/{id}`, `TunnelDrawer.vue`) in WebUI **「打洞直通」**.
+- **UI One-Click Lucky Migration (`系统设置 → 从 Lucky 导入`)**:
+  - Read-only preview (`POST /api/v1/import/lucky/preview`) and safe idempotent import (`POST /api/v1/import/lucky/apply`) via Lucky's official `OpenToken` API (token used in memory only, never persisted or logged).
+  - Defaults to `forceDisabled: true` (imported rules stay disabled so your live network is 100% unaffected) and automatically creates an online pre-import backup snapshot before writing SQLite.
+
 ## [v0.1.1] - 2026-12-07
 
 ### Added

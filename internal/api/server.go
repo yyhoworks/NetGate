@@ -29,6 +29,7 @@ type ServerOptions struct {
 	AdminToken   string
 	HookToken    string
 	Store        *store.Store
+	Secrets      *store.SecretVault
 	Caddy        *caddy.Manager
 	Ddns         *ddns.Manager
 	Cloudflare   *cloudflare.Client
@@ -46,6 +47,7 @@ type Server struct {
 	adminToken   string
 	hookToken    string
 	store        *store.Store
+	secrets      *store.SecretVault
 	caddy        *caddy.Manager
 	ddns         *ddns.Manager
 	cf           *cloudflare.Client
@@ -69,6 +71,7 @@ func NewServer(opts ServerOptions) *Server {
 		adminToken:   strings.TrimSpace(opts.AdminToken),
 		hookToken:    strings.TrimSpace(opts.HookToken),
 		store:        opts.Store,
+		secrets:      opts.Secrets,
 		caddy:        opts.Caddy,
 		ddns:         opts.Ddns,
 		cf:           opts.Cloudflare,
@@ -186,7 +189,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/proxies/{id}/temp-open", s.handleTempOpenProxy)
 	s.mux.HandleFunc("GET /api/v1/caddy/preview", s.handleCaddyPreview)
 	s.mux.HandleFunc("GET /api/v1/tunnels", s.handleListTunnels)
+	s.mux.HandleFunc("POST /api/v1/tunnels", s.handleCreateTunnel)
 	s.mux.HandleFunc("PATCH /api/v1/tunnels/{id}", s.handleUpdateTunnel)
+	s.mux.HandleFunc("DELETE /api/v1/tunnels/{id}", s.handleDeleteTunnel)
 	s.mux.HandleFunc("POST /api/v1/tunnels/hook", s.handleTunnelHook)
 	s.mux.HandleFunc("GET /api/v1/ddns/records", s.handleListDdnsRecords)
 	s.mux.HandleFunc("POST /api/v1/ddns/sync", s.handleDdnsSync)
@@ -198,6 +203,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/backups", s.handleListBackups)
 	s.mux.HandleFunc("POST /api/v1/backups", s.handleCreateBackup)
 	s.mux.HandleFunc("POST /api/v1/backups/{id}/restore", s.handleRestoreBackup)
+	s.mux.HandleFunc("POST /api/v1/import/lucky/preview", s.handleLuckyPreview)
+	s.mux.HandleFunc("POST /api/v1/import/lucky/apply", s.handleLuckyApply)
 	s.mux.HandleFunc("GET /api/v1/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/v1/settings", s.handlePutSettings)
 

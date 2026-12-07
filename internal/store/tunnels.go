@@ -39,6 +39,48 @@ func (s *Store) SetTunnelEnabled(id string, enabled bool) (TunnelRule, error) {
 	return s.GetTunnel(id)
 }
 
+func (s *Store) CreateTunnel(in TunnelRuleInput) (TunnelRule, error) {
+	name := strings.TrimSpace(in.Name)
+	target := strings.TrimSpace(in.ForwardTarget)
+	proto := strings.ToUpper(strings.TrimSpace(in.Protocol))
+	if name == "" || target == "" || in.LanPort < 1 || in.LanPort > 65535 {
+		return TunnelRule{}, errors.New("name, lanPort (1-65535), and forwardTarget are required")
+	}
+	if proto != "TCP" && proto != "UDP" {
+		proto = "TCP"
+	}
+	enabled := false
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	syncTargets := in.SyncTargets
+	if len(syncTargets) == 0 {
+		syncTargets = []string{"CF TXT", "TG"}
+	}
+	b, _ := json.Marshal(syncTargets)
+	id := newID("tn")
+	_, err := s.db.Exec(`
+		INSERT INTO tunnel_rules (id, name, protocol, lan_port, public_ip, public_port, forward_target, enabled, sync_targets_json)
+		VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`,
+		id, name, proto, in.LanPort, target, boolToInt(enabled), string(b))
+	if err != nil {
+		return TunnelRule{}, err
+	}
+	return s.GetTunnel(id)
+}
+
+func (s *Store) DeleteTunnel(id string) error {
+	res, err := s.db.Exec(`DELETE FROM tunnel_rules WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // UpdateTunnelPublicEndpoint updates the observed STUN public IP/port without mutating
 // administrative enablement, and reports whether the endpoint changed.
 func (s *Store) UpdateTunnelPublicEndpoint(id, publicIP string, publicPort int) (TunnelRule, bool, error) {
