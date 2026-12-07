@@ -9,6 +9,10 @@
   <strong>Go + Vue 3.5 单二进制 · 实测 8.5–11 MB 常驻内存 · 适配 256MB Alpine / Debian（零 Docker）</strong>
 </p>
 
+> [!IMPORTANT]
+> **项目已于 2026-12-07 在 `v0.4.0` 归档暂停维护**（当前已改用开源社区方案替代以降低长期自维护成本）。  
+> 完整已完成能力快照、未完成待办清单与未来重启指南请查阅：**[归档与待办留档（docs/ARCHIVE.md）](docs/ARCHIVE.md)**。
+
 ---
 
 ## 一键安装（Alpine Linux & Debian / Ubuntu）
@@ -75,6 +79,7 @@ powershell -File scripts/verify.ps1
 
 ## 工程文档
 
+- **归档说明与未完成留档**：[docs/ARCHIVE.md](docs/ARCHIVE.md)
 - **安装与配置手册**：[docs/CONFIGURATION.md](docs/CONFIGURATION.md)
 - 配置环境变量模板：[deploy/secrets.env.example](deploy/secrets.env.example)
 - 开发与 AI 协作总纲：[AGENTS.md](AGENTS.md)
