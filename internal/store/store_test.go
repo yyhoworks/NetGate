@@ -61,4 +61,19 @@ func TestStoreProxyLifecycleAndTempExpiry(t *testing.T) {
 	if err := s.DeleteProxy(created.ID); err != nil {
 		t.Fatalf("delete proxy: %v", err)
 	}
+
+	// Settings validation & SecretVault control-char rejection
+	if _, err := s.SaveSettings(Settings{ZoneName: "bad domain {", NetInterface: "eth0", DdnsIntervalSec: 300}); err == nil {
+		t.Fatal("expected invalid zoneName to be rejected")
+	}
+	vault := OpenSecretVault(filepath.Join(dir, "secrets.env"))
+	if err := vault.SetMany(map[string]string{"CF_API_TOKEN": "bad\ntoken"}); err == nil {
+		t.Fatal("expected newline in secret to be rejected")
+	}
+	if err := vault.SetMany(map[string]string{"CF_API_TOKEN": "demo_valid_token_value"}); err != nil {
+		t.Fatalf("expected valid secret write, got %v", err)
+	}
+	if got := vault.Get("CF_API_TOKEN"); got != "demo_valid_token_value" {
+		t.Fatalf("unexpected secret readback: %q", got)
+	}
 }

@@ -21,11 +21,13 @@ depend() {
 
 start_pre() {
 	checkpath -d -m 0755 /var/log/netgate /opt/netgate/data/caddy /opt/netgate/data/gen
-	if [ -f /opt/netgate/etc/secrets.env ]; then
-		set -a
-		. /opt/netgate/etc/secrets.env
-		set +a
-	fi
+	for envf in /opt/netgate/etc/secrets.env /opt/netgate/data/secrets.env; do
+		if [ -f "$envf" ]; then
+			set -a
+			. "$envf"
+			set +a
+		fi
+	done
 	/opt/netgate/bin/caddy validate --config /opt/netgate/data/gen/Caddyfile --adapter caddyfile || return 1
 }
 

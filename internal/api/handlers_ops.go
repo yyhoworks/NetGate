@@ -241,7 +241,10 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if s.caddy != nil {
 		s.caddy.SetZone(saved.ZoneName)
 		if proxies, err := s.store.ListProxies(s.now()); err == nil {
-			_, _ = s.caddy.Apply(proxies, s.now())
+			if _, err := s.caddy.Apply(proxies, s.now()); err != nil {
+				writeErr(w, http.StatusInternalServerError, "设置已保存，但重新渲染/校验 Caddyfile 失败: "+err.Error())
+				return
+			}
 		}
 	}
 	if s.pipeline != nil {
@@ -258,7 +261,10 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.ddns != nil {
 		s.ddns.UpdateConfig(saved.NetInterface, []string{"*." + saved.ZoneName, "*.ipv6." + saved.ZoneName}, cfTok)
-		_ = s.ddns.Apply()
+		if err := s.ddns.Apply(); err != nil {
+			writeErr(w, http.StatusInternalServerError, "设置已保存，但写入 ddns-go.yaml 失败: "+err.Error())
+			return
+		}
 	}
 
 	_ = s.store.AppendLog("SYS", "ok", "系统与凭据配置已保存并热生效（主域名 "+saved.ZoneName+"）", 16, s.now())

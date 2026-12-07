@@ -2,6 +2,14 @@
 
 All notable changes to NetGate are documented in this file.
 
+## [v0.2.1] - 2026-12-07
+
+### Fixed
+- **Caddy Secret Synchronization**: Updated `deploy/openrc/caddy` and `deploy/systemd/caddy.service` to load both `/opt/netgate/etc/secrets.env` and WebUI-managed `/opt/netgate/data/secrets.env` so `CF_API_TOKEN` saved in the browser takes effect automatically for Caddy ACME.
+- **Safe Lucky Import & Validation Hardening**:
+  - Guarded `POST /api/v1/import/lucky/apply` against wiping existing rules when Lucky returns zero parsed rules; invalidated stale preview tables in `LuckyImportPanel.vue` whenever form options change.
+  - Added strict hostname/interface validation in `store.SaveSettings`, newline/control-character rejection in `SecretVault.SetMany`, error propagation on Caddy/ddns-go hot-apply in `PUT /api/v1/settings`, and SQLite-first `TelegramChatID` resolution in `pipeline`.
+
 ## [v0.2.0] - 2026-12-07
 
 ### Added

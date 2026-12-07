@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -169,6 +170,11 @@ func (s *Store) GetSettings() (Settings, error) {
 	return cfg, rows.Err()
 }
 
+var (
+	validZoneRe  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+	validIfaceRe = regexp.MustCompile(`^[a-zA-Z0-9._:-]+$`)
+)
+
 func (s *Store) SaveSettings(cfg Settings) (Settings, error) {
 	if cfg.DdnsIntervalSec < 60 || cfg.DdnsIntervalSec > 3600 {
 		return Settings{}, errors.New("ddnsIntervalSec must be between 60 and 3600")
@@ -177,9 +183,15 @@ func (s *Store) SaveSettings(cfg Settings) (Settings, error) {
 	if zone == "" {
 		zone = "example.com"
 	}
+	if !validZoneRe.MatchString(zone) {
+		return Settings{}, errors.New("invalid zoneName: must be a valid domain like example.com")
+	}
 	iface := strings.TrimSpace(cfg.NetInterface)
 	if iface == "" {
 		iface = "eth0"
+	}
+	if !validIfaceRe.MatchString(iface) {
+		return Settings{}, errors.New("invalid netInterface name")
 	}
 	pairs := map[string]string{
 		"zone_name":          zone,

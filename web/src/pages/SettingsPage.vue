@@ -245,6 +245,7 @@ onMounted(loadAll)
       :has-preview="luckyPreview !== null"
       @preview="onLuckyPreview"
       @apply="onLuckyApply"
+      @invalidate="luckyPreview = null"
     />
 
     <div v-else-if="activeTab === 'engines'" class="card">

@@ -51,6 +51,9 @@ func (v *SecretVault) SetMany(updates map[string]string) error {
 		if val == "" {
 			continue
 		}
+		if strings.ContainsAny(val, "\r\n\x00") {
+			return fmt.Errorf("secret %s must not contain newlines or control characters", k)
+		}
 		v.vals[k] = val
 		_ = os.Setenv(k, val)
 		changed = true

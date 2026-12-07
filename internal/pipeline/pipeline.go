@@ -141,7 +141,10 @@ func (p *Processor) HandleTunnelHook(ctx context.Context, in HookInput) (HookRes
 
 	// 4. Telegram notification (only when TG env creds present)
 	tgToken := os.Getenv("TG_BOT_TOKEN")
-	tgChat := os.Getenv("TG_CHAT_ID")
+	tgChat := strings.TrimSpace(settings.TelegramChatID)
+	if tgChat == "" {
+		tgChat = os.Getenv("TG_CHAT_ID")
+	}
 	if tgToken != "" && tgChat != "" {
 		msg := fmt.Sprintf("[NetGate] %s 公网端口变更 -> %s (%s)", cur.Name, addr, cur.Protocol)
 		err := notify.SendTelegram(ctx, notify.TelegramConfig{

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
 export interface LuckyProxyPreview {
   name: string
@@ -41,12 +41,17 @@ defineProps<{
 const emit = defineEmits<{
   preview: [payload: LuckyFormPayload]
   apply: [payload: LuckyFormPayload]
+  invalidate: []
 }>()
 
 const baseUrl = ref('http://192.168.1.5:16601/lucky')
 const openToken = ref('')
 const forceDisabled = ref(true)
 const clearDemoFirst = ref(true)
+
+watch([baseUrl, openToken, forceDisabled, clearDemoFirst], () => {
+  emit('invalidate')
+})
 
 function currentPayload(): LuckyFormPayload {
   return {

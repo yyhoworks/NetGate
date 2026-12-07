@@ -70,6 +70,10 @@ func (s *Server) handleLuckyApply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	if len(fetched.Proxies) == 0 && len(fetched.Tunnels) == 0 {
+		writeErr(w, http.StatusBadRequest, "未从 Lucky 解析到任何反代或打洞规则，已中止导入以保护现有配置")
+		return
+	}
 
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
