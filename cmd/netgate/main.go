@@ -18,10 +18,11 @@ import (
 	"github.com/yyhoworks/netgate/internal/integration/cloudflare"
 	"github.com/yyhoworks/netgate/internal/pipeline"
 	"github.com/yyhoworks/netgate/internal/store"
+	"github.com/yyhoworks/netgate/internal/updater"
 	webui "github.com/yyhoworks/netgate/web"
 )
 
-const version = "0.2.0-mvp"
+const version = "0.3.0-mvp"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
@@ -43,6 +44,8 @@ func runServe(args []string) {
 	rootDir := fs.String("root", "./data", "NetGate runtime root directory")
 	listenAddr := fs.String("listen", "127.0.0.1:8080", "HTTP listen address")
 	caddyBin := fs.String("caddy-bin", "", "Path to upstream caddy binary (optional)")
+	natterBin := fs.String("natter-bin", "", "Path to upstream natter.py script (optional)")
+	ddnsBin := fs.String("ddns-bin", "", "Path to upstream ddns-go binary (optional)")
 	reloadCaddy := fs.Bool("reload-caddy", false, "Invoke caddy reload after atomic Caddyfile swap")
 	zoneName := fs.String("zone", "example.com", "Primary DNS zone name")
 	netIface := fs.String("iface", "eth0", "Network interface for local IPv6 DDNS")
@@ -52,6 +55,7 @@ func runServe(args []string) {
 	dbPath := filepath.Join(*rootDir, "netgate.db")
 	genDir := filepath.Join(*rootDir, "gen")
 	caddyDataDir := filepath.Join(*rootDir, "caddy")
+	backupDir := filepath.Join(*rootDir, "backup")
 
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -83,6 +87,12 @@ func runServe(args []string) {
 		log.Printf("initial ddns-go render warning: %v", err)
 	}
 	proc := pipeline.NewProcessor(st, cfCli, *zoneName)
+	bm := updater.NewBackupManager(backupDir, genDir, version, st)
+	em := updater.NewEngineManager(updater.EnginePaths{
+		Caddy:  *caddyBin,
+		Natter: *natterBin,
+		DdnsGo: *ddnsBin,
+	}, backupDir)
 
 	staticFS, err := webui.DistFS()
 	if err != nil {
@@ -95,6 +105,8 @@ func runServe(args []string) {
 		Caddy:        cm,
 		Ddns:         dm,
 		Pipeline:     proc,
+		Backups:      bm,
+		Engines:      em,
 		CaddyDataDir: caddyDataDir,
 		StaticFS:     staticFS,
 	})

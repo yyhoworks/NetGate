@@ -14,6 +14,7 @@ import (
 	"github.com/yyhoworks/netgate/internal/ddns"
 	"github.com/yyhoworks/netgate/internal/pipeline"
 	"github.com/yyhoworks/netgate/internal/store"
+	"github.com/yyhoworks/netgate/internal/updater"
 )
 
 func TestAPIEndpointsAndPhase1BOperations(t *testing.T) {
@@ -28,16 +29,21 @@ func TestAPIEndpointsAndPhase1BOperations(t *testing.T) {
 	}
 
 	genDir := filepath.Join(dir, "gen")
+	backupDir := filepath.Join(dir, "backup")
 	cm := caddy.NewManager(genDir, "", false)
 	dm := ddns.NewManager(genDir, ddns.Config{NetInterface: "eth0"})
 	proc := pipeline.NewProcessor(st, nil, "example.com")
+	bm := updater.NewBackupManager(backupDir, genDir, "0.3.0-test", st)
+	em := updater.NewEngineManager(updater.EnginePaths{}, backupDir)
 
 	srv := NewServer(ServerOptions{
-		Version:      "0.2.0-test",
+		Version:      "0.3.0-test",
 		Store:        st,
 		Caddy:        cm,
 		Ddns:         dm,
 		Pipeline:     proc,
+		Backups:      bm,
+		Engines:      em,
 		CaddyDataDir: filepath.Join(dir, "caddy"),
 	})
 
@@ -94,5 +100,26 @@ func TestAPIEndpointsAndPhase1BOperations(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/certs/renew", bytes.NewBufferString(`{"force":false}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("cert renew failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 5. Phase 1C Backups create/list/restore & Engines inspect/check
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/backups", bytes.NewBufferString(`{"note":"smoke"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create backup failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var snap updater.BackupSnapshot
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil || snap.ID == "" {
+		t.Fatalf("invalid snapshot: %+v", snap)
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/backups/"+snap.ID+"/restore", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("restore backup failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/engines", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"caddy"`) {
+		t.Fatalf("engines list failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

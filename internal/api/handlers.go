@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -20,9 +21,12 @@ func (s *Server) buildHealth() map[string]any {
 	}
 }
 
-func (s *Server) buildEngines() []store.EngineStatus {
+func (s *Server) buildEngines(ctx context.Context) []store.EngineStatus {
+	if s.engines != nil {
+		return s.engines.InspectAll(ctx)
+	}
 	return []store.EngineStatus{
-		{Name: "caddy", Version: "v2.11.9", LatestVersion: "v2.12.0", Running: true, MemoryMB: 34},
+		{Name: "caddy", Version: "v2.11.9", LatestVersion: "v2.11.9", Running: true, MemoryMB: 34},
 		{Name: "natter", Version: "2.2.1", LatestVersion: "2.2.1", Running: true, MemoryMB: 14},
 		{Name: "ddns-go", Version: "v6.18.0", LatestVersion: "v6.18.0", Running: true, MemoryMB: 12},
 	}
@@ -72,7 +76,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.buildHealth())
 }
 
-func (s *Server) handleOverview(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	_, _ = s.store.ExpireTempProxies(now)
 	proxies, err := s.store.ListProxies(now)
@@ -92,7 +96,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"health":      s.buildHealth(),
-		"engines":     s.buildEngines(),
+		"engines":     s.buildEngines(r.Context()),
 		"proxies":     proxies,
 		"tunnels":     tunnels,
 		"ddnsRecords": s.buildDdnsRecords(tunnels),

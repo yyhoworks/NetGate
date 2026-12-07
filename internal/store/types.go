@@ -78,6 +78,7 @@ type EngineStatus struct {
 	Name          string `json:"name"`
 	Version       string `json:"version"`
 	LatestVersion string `json:"latestVersion,omitempty"`
+	BinaryPath    string `json:"binaryPath,omitempty"`
 	Running       bool   `json:"running"`
 	MemoryMB      int    `json:"memoryMb"`
 }

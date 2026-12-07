@@ -1,6 +1,17 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { getSettings, saveSettings, type SettingsPayload } from '../api/client'
+import {
+  checkEngineUpdate,
+  createBackup,
+  getSettings,
+  listBackups,
+  listEngines,
+  restoreBackup,
+  saveSettings,
+  type BackupSnapshot,
+  type EngineStatus,
+  type SettingsPayload
+} from '../api/client'
 import { useUnsavedGuard } from '../composables/useUnsavedGuard'
 import { useToast } from '../composables/useToast'
 
@@ -14,14 +25,20 @@ const form = ref<SettingsPayload>({
   ddnsIntervalSec: 300,
   cloudflareTokenConfigured: false
 })
+const engines = ref<EngineStatus[]>([])
+const backups = ref<BackupSnapshot[]>([])
+const backupNote = ref('')
 const dirty = ref(false)
 const saving = ref(false)
 
 useUnsavedGuard(() => dirty.value)
 
-async function load() {
+async function loadAll() {
   try {
-    form.value = await getSettings()
+    const [cfg, engs, snaps] = await Promise.all([getSettings(), listEngines(), listBackups()])
+    form.value = cfg
+    engines.value = engs
+    backups.value = snaps
     dirty.value = false
   } catch (err) {
     showToast(err instanceof Error ? err.message : '加载设置失败')
@@ -41,7 +58,42 @@ async function onSave() {
   }
 }
 
-onMounted(load)
+async function onCheckEngine(name: EngineStatus['name']) {
+  try {
+    const res = await checkEngineUpdate(name)
+    showToast(res.message)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '检查更新失败')
+  }
+}
+
+async function onCreateBackup() {
+  try {
+    const snap = await createBackup(backupNote.value.trim() || '手动快照')
+    backupNote.value = ''
+    backups.value = await listBackups()
+    showToast(`已创建快照 ${snap.id}`)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '创建快照失败')
+  }
+}
+
+async function onRestoreBackup(id: string) {
+  if (!window.confirm(`确定回滚到快照 ${id} 吗？系统会自动先留存一份当前快照。`)) return
+  try {
+    const res = await restoreBackup(id)
+    await loadAll()
+    showToast(res.message)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '回滚失败')
+  }
+}
+
+function formatKB(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+onMounted(loadAll)
 </script>
 
 <template>
@@ -49,14 +101,14 @@ onMounted(load)
     <div class="tabs">
       <button type="button" :class="{ on: activeTab === 'creds' }" @click="activeTab = 'creds'">集成凭据</button>
       <button type="button" :class="{ on: activeTab === 'notify' }" @click="activeTab = 'notify'">通知渠道</button>
-      <button type="button" :class="{ on: activeTab === 'engines' }" @click="activeTab = 'engines'">引擎升级</button>
-      <button type="button" :class="{ on: activeTab === 'backup' }" @click="activeTab = 'backup'">备份恢复</button>
+      <button type="button" :class="{ on: activeTab === 'engines' }" @click="activeTab = 'engines'">引擎升级 ({{ engines.length }})</button>
+      <button type="button" :class="{ on: activeTab === 'backup' }" @click="activeTab = 'backup'">备份恢复 ({{ backups.length }})</button>
     </div>
 
     <div v-if="dirty" class="dirty-bar">
       <span>当前页面有尚未保存的更改（离开前将由 unsavedGuard 拦截确认）</span>
       <div class="dirty-acts">
-        <button type="button" class="btn sm subtle" @click="load">放弃更改</button>
+        <button type="button" class="btn sm subtle" @click="loadAll">放弃更改</button>
         <button type="button" class="btn sm pri" :disabled="saving" @click="onSave">保存设置</button>
       </div>
     </div>
@@ -93,7 +145,7 @@ onMounted(load)
       <div class="card-hd"><h2>通知渠道</h2></div>
       <div class="form-narrow">
         <label class="field">
-          <span>Telegram Bot 代理地址</span>
+          <span>Telegram Bot 代理地址（仅通知流量走代理，不污染 STUN）</span>
           <input v-model="form.telegramProxyUrl" class="inp mono" @input="dirty = true" />
         </label>
         <div class="actions">
@@ -103,17 +155,41 @@ onMounted(load)
     </div>
 
     <div v-else-if="activeTab === 'engines'" class="card">
-      <div class="card-hd"><h2>上游三内核独立升级（Phase 1C 接入原子替换）</h2></div>
-      <div class="hairline-row"><span><strong>Caddy</strong> <span class="mono faint">v2.11.9</span></span><span class="tag ok">已解耦</span></div>
-      <div class="hairline-row"><span><strong>Natter</strong> <span class="mono faint">2.2.1</span></span><span class="tag ok">已解耦</span></div>
-      <div class="hairline-row"><span><strong>ddns-go</strong> <span class="mono faint">v6.18.0</span></span><span class="tag ok">已解耦</span></div>
+      <div class="card-hd">
+        <h2>上游三内核独立升级（SHA-256 校验 + 失败自动回滚）</h2>
+      </div>
+      <div v-for="eng in engines" :key="eng.name" class="hairline-row">
+        <div>
+          <strong>{{ eng.name }}</strong>
+          <span class="mono faint ver-gap">{{ eng.version }}</span>
+          <span v-if="eng.binaryPath" class="mono faint ver-gap">{{ eng.binaryPath }}</span>
+        </div>
+        <div class="row-acts">
+          <span class="tag pill" :class="eng.running ? 'ok' : 'warn'">{{ eng.running ? '正常' : '未运行' }}</span>
+          <button type="button" class="btn sm ghost" @click="onCheckEngine(eng.name)">检查更新</button>
+        </div>
+      </div>
     </div>
 
     <div v-else class="card">
-      <div class="card-hd"><h2>版本化快照（/opt/netgate/backup/）</h2></div>
-      <div class="tile">
-        <strong>原子回滚保障</strong>
-        <span class="faint">升级或重大配置变更前自动归档 SQLite 与旧二进制，故障可秒级回滚。</span>
+      <div class="card-hd">
+        <h2>版本化快照（自动留存最近 20 份）</h2>
+        <div class="sp" />
+        <input v-model="backupNote" class="inp sm note-inp" placeholder="快照备注（可选）" />
+        <button type="button" class="btn sm pri" @click="onCreateBackup">立即打快照</button>
+      </div>
+
+      <div v-if="backups.length === 0" class="tile">
+        <strong>暂无快照</strong>
+        <span class="faint">点击右上角「立即打快照」即可在线热备份 SQLite 与生成配置。</span>
+      </div>
+
+      <div v-for="snap in backups" :key="snap.id" class="hairline-row">
+        <div class="snap-meta">
+          <div class="mono strong-txt">{{ snap.id }}</div>
+          <div class="faint">{{ snap.note }} · {{ snap.fileCount }} 个文件 · {{ formatKB(snap.sizeBytes) }}</div>
+        </div>
+        <button type="button" class="btn sm subtle" @click="onRestoreBackup(snap.id)">回滚</button>
       </div>
     </div>
   </div>
@@ -137,8 +213,11 @@ onMounted(load)
   font-size: 12.5px;
   font-weight: 500;
 }
-.dirty-acts {
+.dirty-acts,
+.row-acts,
+.actions {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 .field {
@@ -149,9 +228,16 @@ onMounted(load)
   font-weight: 600;
   color: var(--ink-muted);
 }
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.ver-gap {
+  margin-left: 8px;
+}
+.note-inp {
+  width: 180px;
+}
+.snap-meta {
+  min-width: 0;
+}
+.strong-txt {
+  font-weight: 600;
 }
 </style>

@@ -15,6 +15,7 @@ import (
 	"github.com/yyhoworks/netgate/internal/ddns"
 	"github.com/yyhoworks/netgate/internal/pipeline"
 	"github.com/yyhoworks/netgate/internal/store"
+	"github.com/yyhoworks/netgate/internal/updater"
 )
 
 const APILevel = 1
@@ -25,6 +26,8 @@ type ServerOptions struct {
 	Caddy        *caddy.Manager
 	Ddns         *ddns.Manager
 	Pipeline     *pipeline.Processor
+	Backups      *updater.BackupManager
+	Engines      *updater.EngineManager
 	CaddyDataDir string
 	StaticFS     fs.FS
 }
@@ -35,6 +38,8 @@ type Server struct {
 	caddy        *caddy.Manager
 	ddns         *ddns.Manager
 	pipeline     *pipeline.Processor
+	backups      *updater.BackupManager
+	engines      *updater.EngineManager
 	caddyDataDir string
 	static       fs.FS
 	now          func() time.Time
@@ -48,6 +53,8 @@ func NewServer(opts ServerOptions) *Server {
 		caddy:        opts.Caddy,
 		ddns:         opts.Ddns,
 		pipeline:     opts.Pipeline,
+		backups:      opts.Backups,
+		engines:      opts.Engines,
 		caddyDataDir: opts.CaddyDataDir,
 		static:       opts.StaticFS,
 		now:          time.Now,
@@ -116,6 +123,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/ddns/preview", s.handleDdnsPreview)
 	s.mux.HandleFunc("GET /api/v1/certs", s.handleCertStatus)
 	s.mux.HandleFunc("POST /api/v1/certs/renew", s.handleCertRenew)
+	s.mux.HandleFunc("GET /api/v1/engines", s.handleListEngines)
+	s.mux.HandleFunc("POST /api/v1/engines/{name}/check", s.handleCheckEngine)
+	s.mux.HandleFunc("GET /api/v1/backups", s.handleListBackups)
+	s.mux.HandleFunc("POST /api/v1/backups", s.handleCreateBackup)
+	s.mux.HandleFunc("POST /api/v1/backups/{id}/restore", s.handleRestoreBackup)
 	s.mux.HandleFunc("GET /api/v1/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/v1/settings", s.handlePutSettings)
 

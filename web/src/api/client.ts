@@ -15,6 +15,7 @@ export type SettingsPayload = components['schemas']['SettingsPayload']
 export type CaddyPreview = components['schemas']['CaddyPreviewResponse']
 export type ConfigPreview = components['schemas']['ConfigPreviewResponse']
 export type ActionResult = components['schemas']['ActionResult']
+export type BackupSnapshot = components['schemas']['BackupSnapshot']
 
 export const apiClient = createClient<paths>({
   baseUrl: './api/v1'
@@ -129,5 +130,39 @@ export async function getSettings(): Promise<SettingsPayload> {
 export async function saveSettings(body: SettingsPayload): Promise<SettingsPayload> {
   const { data, error } = await apiClient.PUT('/settings', { body })
   if (error || !data) throw new Error('保存系统设置失败')
+  return data
+}
+
+export async function listEngines(): Promise<EngineStatus[]> {
+  const { data, error } = await apiClient.GET('/engines')
+  if (error || !data) throw new Error('无法加载引擎状态')
+  return data.items
+}
+
+export async function checkEngineUpdate(name: 'caddy' | 'natter' | 'ddns-go'): Promise<ActionResult> {
+  const { data, error } = await apiClient.POST('/engines/{name}/check', {
+    params: { path: { name } }
+  })
+  if (error || !data) throw new Error('检查引擎更新失败')
+  return data
+}
+
+export async function listBackups(): Promise<BackupSnapshot[]> {
+  const { data, error } = await apiClient.GET('/backups')
+  if (error || !data) throw new Error('无法加载快照列表')
+  return data.items
+}
+
+export async function createBackup(note?: string): Promise<BackupSnapshot> {
+  const { data, error } = await apiClient.POST('/backups', { body: { note } })
+  if (error || !data) throw new Error('创建快照失败')
+  return data
+}
+
+export async function restoreBackup(id: string): Promise<ActionResult> {
+  const { data, error } = await apiClient.POST('/backups/{id}/restore', {
+    params: { path: { id } }
+  })
+  if (error || !data) throw new Error('回滚快照失败')
   return data
 }

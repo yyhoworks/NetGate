@@ -301,6 +301,98 @@ paths:
               schema:
                 $ref: "#/components/schemas/ActionResult"
 
+  /engines:
+    get:
+      operationId: listEngines
+      summary: Inspect installed upstream engine binaries and versions
+      responses:
+        "200":
+          description: Engines status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EngineStatus"
+
+  /engines/{name}/check:
+    post:
+      operationId: checkEngineUpdate
+      summary: Check latest upstream release version for an engine
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [caddy, natter, ddns-go]
+      responses:
+        "200":
+          description: Check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+
+  /backups:
+    get:
+      operationId: listBackups
+      summary: List versioned configuration snapshots in backup/
+      responses:
+        "200":
+          description: Backups list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BackupSnapshot"
+    post:
+      operationId: createBackup
+      summary: Create an atomic versioned snapshot of SQLite and generated configs
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+      responses:
+        "201":
+          description: Snapshot created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupSnapshot"
+
+  /backups/{id}/restore:
+    post:
+      operationId: restoreBackup
+      summary: Restore a snapshot safely (with automatic pre-restore backup)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Restore result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+
   /settings:
     get:
       operationId: getSettings
@@ -427,9 +519,28 @@ components:
           type: string
         latestVersion:
           type: string
+        binaryPath:
+          type: string
         running:
           type: boolean
         memoryMb:
+          type: integer
+
+    BackupSnapshot:
+      type: object
+      required: [id, version, createdAt, note, sizeBytes, fileCount]
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+        createdAt:
+          type: string
+        note:
+          type: string
+        sizeBytes:
+          type: integer
+        fileCount:
           type: integer
 
     ProxyRule:
