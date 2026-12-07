@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# ddns-go OpenRC Service Template for NetGate (256MB Alpine tuned)
+
+description="ddns-go IPv6 Synchronizer (NetGate Managed)"
+supervisor=supervise-daemon
+command="/opt/netgate/bin/ddns-go"
+command_args="-l 127.0.0.1:9876 -f 300 -c /opt/netgate/data/gen/ddns-go.yaml -noweb"
+export GOGC="30"
+export GOMEMLIMIT="24MiB"
+respawn_delay=2
+respawn_max=0
+output_log="/var/log/netgate/ddns-go.log"
+error_log="/var/log/netgate/ddns-go.log"
+
+depend() {
+	need net
+}
+
+start_pre() {
+	checkpath -d -m 0755 /var/log/netgate /opt/netgate/data/gen
+	[ -f /opt/netgate/data/gen/ddns-go.yaml ] || { eerror "missing /opt/netgate/data/gen/ddns-go.yaml"; return 1; }
+}

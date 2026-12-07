@@ -1,0 +1,34 @@
+# Local & AI handoff (never commit)
+/.review/
+/.local/
+AGENTS.local.md
+.env
+.env.*
+*.env
+
+# Build artifacts & upstream binaries
+/dist/
+/release/
+/bin/
+/upstream/
+*.exe
+/netgate
+
+# Runtime data & databases
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.bak
+
+# Frontend dependencies & cache
+/web/node_modules/
+/web/dist/
+.vite/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

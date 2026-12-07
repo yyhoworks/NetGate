@@ -1,0 +1,369 @@
+openapi: 3.1.0
+info:
+  title: NetGate Control Plane API
+  version: 0.1.0
+  description: Single source of truth for NetGate Go backend and Vue 3.5 WebUI.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Runtime health and API level metadata
+      responses:
+        "200":
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /overview:
+    get:
+      operationId: getOverview
+      summary: Aggregated dashboard snapshot
+      responses:
+        "200":
+          description: Overview payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OverviewResponse"
+
+  /proxies:
+    get:
+      operationId: listProxies
+      summary: List all reverse proxy rules
+      responses:
+        "200":
+          description: Proxy rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProxyRule"
+    post:
+      operationId: createProxy
+      summary: Create a reverse proxy rule and reload Caddy atomically
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProxyRuleInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProxyRule"
+
+  /proxies/{id}/temp-open:
+    post:
+      operationId: tempOpenProxy
+      summary: Temporarily open an admin reverse proxy rule for N minutes
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              properties:
+                minutes:
+                  type: integer
+                  minimum: 0
+                  maximum: 240
+      responses:
+        "200":
+          description: Updated rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProxyRule"
+
+  /tunnels:
+    get:
+      operationId: listTunnels
+      summary: List STUN NAT1 hole-punching tunnels
+      responses:
+        "200":
+          description: Tunnels
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TunnelRule"
+
+  /ddns/records:
+    get:
+      operationId: listDdnsRecords
+      summary: List synchronized Cloudflare DNS records
+      responses:
+        "200":
+          description: DNS records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, syncedAt]
+                properties:
+                  syncedAt:
+                    type: string
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DdnsRecord"
+
+  /certs:
+    get:
+      operationId: getCertStatus
+      summary: Get wildcard TLS certificate status
+      responses:
+        "200":
+          description: Certificate status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertStatus"
+
+  /settings:
+    get:
+      operationId: getSettings
+      summary: Read non-secret control plane settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsPayload"
+    put:
+      operationId: updateSettings
+      summary: Save settings atomically
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsPayload"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsPayload"
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, version, apiLevel, memoryUsedMb, memoryLimitMb]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        version:
+          type: string
+        apiLevel:
+          type: integer
+        memoryUsedMb:
+          type: integer
+        memoryLimitMb:
+          type: integer
+
+    EngineStatus:
+      type: object
+      required: [name, version, running, memoryMb]
+      properties:
+        name:
+          type: string
+          enum: [caddy, natter, ddns-go]
+        version:
+          type: string
+        latestVersion:
+          type: string
+        running:
+          type: boolean
+        memoryMb:
+          type: integer
+
+    ProxyRule:
+      type: object
+      required: [id, name, host, target, mode, enabled, tempRemainingSec, preset]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        host:
+          type: string
+        target:
+          type: string
+        mode:
+          type: string
+          enum: [always, admin, other]
+        enabled:
+          type: boolean
+        tempRemainingSec:
+          type: integer
+        preset:
+          type: string
+
+    ProxyRuleInput:
+      type: object
+      required: [name, host, target, mode, preset]
+      properties:
+        name:
+          type: string
+        host:
+          type: string
+        target:
+          type: string
+        mode:
+          type: string
+          enum: [always, admin, other]
+        preset:
+          type: string
+        tlsInsecureSkipVerify:
+          type: boolean
+        websocket:
+          type: boolean
+
+    TunnelRule:
+      type: object
+      required: [id, name, protocol, lanPort, publicIp, publicPort, forwardTarget, enabled, syncTargets]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        protocol:
+          type: string
+          enum: [TCP, UDP]
+        lanPort:
+          type: integer
+        publicIp:
+          type: string
+        publicPort:
+          type: integer
+        forwardTarget:
+          type: string
+        enabled:
+          type: boolean
+        syncTargets:
+          type: array
+          items:
+            type: string
+
+    DdnsRecord:
+      type: object
+      required: [recordType, host, value, source, inSync]
+      properties:
+        recordType:
+          type: string
+          enum: [AAAA, A, TXT]
+        host:
+          type: string
+        value:
+          type: string
+        source:
+          type: string
+          enum: [ddns-go, natter]
+        inSync:
+          type: boolean
+
+    CertStatus:
+      type: object
+      required: [primaryDomain, sanCount, daysRemaining, expiresAt, issuer]
+      properties:
+        primaryDomain:
+          type: string
+        sanCount:
+          type: integer
+        daysRemaining:
+          type: integer
+        expiresAt:
+          type: string
+        issuer:
+          type: string
+
+    ActivityLog:
+      type: object
+      required: [timestamp, category, level, message, durationMs]
+      properties:
+        timestamp:
+          type: string
+        category:
+          type: string
+        level:
+          type: string
+          enum: [ok, info, warn, bad]
+        message:
+          type: string
+        durationMs:
+          type: integer
+
+    OverviewResponse:
+      type: object
+      required: [health, engines, proxies, tunnels, ddnsRecords, cert, logs]
+      properties:
+        health:
+          $ref: "#/components/schemas/HealthResponse"
+        engines:
+          type: array
+          items:
+            $ref: "#/components/schemas/EngineStatus"
+        proxies:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProxyRule"
+        tunnels:
+          type: array
+          items:
+            $ref: "#/components/schemas/TunnelRule"
+        ddnsRecords:
+          type: array
+          items:
+            $ref: "#/components/schemas/DdnsRecord"
+        cert:
+          $ref: "#/components/schemas/CertStatus"
+        logs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActivityLog"
+
+    SettingsPayload:
+      type: object
+      required: [ikuaiEndpoint, webhookUrl, telegramProxyUrl, ddnsIntervalSec]
+      properties:
+        ikuaiEndpoint:
+          type: string
+        webhookUrl:
+          type: string
+        telegramProxyUrl:
+          type: string
+        ddnsIntervalSec:
+          type: integer
+          minimum: 60
+          maximum: 3600
+        cloudflareTokenConfigured:
+          type: boolean

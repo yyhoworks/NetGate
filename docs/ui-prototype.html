@@ -1,0 +1,2203 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetGate 控制台 — 交互原型</title>
+<style>
+/* ==========================================================================
+   NetGate Design Tokens — Solid Precision Instrument (Light / Dark Only)
+   Zero glassmorphism, zero external CDN, strict 4px spatial rhythm.
+   ========================================================================== */
+:root {
+  --bg: #f5f5f7;
+  --card: #ffffff;
+  --fill: #f2f2f7;
+  --fill2: #e6e7ee;
+  --line: rgba(0, 0, 0, 0.085);
+  --line-strong: rgba(0, 0, 0, 0.14);
+
+  --ink: #1d1d1f;
+  --ink-muted: #515157;
+  --ink-faint: #6e6e73;
+
+  --nav-active-bg: #1d1d1f;
+  --nav-active-ink: #ffffff;
+
+  --pri: #0071e3;
+  --pri-hover: #0062c4;
+  --pri-ink: #ffffff;
+  --tint-bg: rgba(0, 113, 227, 0.10);
+  --tint-bg-hover: rgba(0, 113, 227, 0.16);
+  --tint-ink: #0062c4;
+
+  --sw-on: #249642;
+  --sw-off: #d1d1d6;
+  --sw-off-border: #8a8a93;
+
+  --ok: #1f873a;
+  --ok-soft: rgba(52, 199, 89, 0.13);
+  --warn: #b25000;
+  --warn-soft: rgba(255, 149, 0, 0.14);
+  --bad: #d70015;
+  --bad-soft: rgba(255, 59, 48, 0.12);
+  --info: #0066cc;
+  --info-soft: rgba(0, 102, 204, 0.11);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 16px rgba(0, 0, 0, 0.04);
+  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --focus-ring: rgba(0, 113, 227, 0.45);
+
+  /* Layout & control geometry (two-tier control discipline) */
+  --side-w: 208px;
+  --cmax: 1320px;
+  --topbar-h: 56px;
+  --ctl-h: 36px;
+  --ctl-h-sm: 30px;
+
+  /* Radius family */
+  --r-tag: 6px;
+  --r-ctl: 10px;
+  --r-tile: 12px;
+  --r-card: 18px;
+  --r-modal: 22px;
+  --r-pill: 999px;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0c0c0e;
+  --card: #1c1c1e;
+  --fill: #26262a;
+  --fill2: #323238;
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.18);
+
+  --ink: #f5f5f7;
+  --ink-muted: #b4b4bc;
+  --ink-faint: #8c8c96;
+
+  --nav-active-bg: #f5f5f7;
+  --nav-active-ink: #0c0c0e;
+
+  --pri: #0a84ff;
+  --pri-hover: #2d96ff;
+  --pri-ink: #ffffff;
+  --tint-bg: rgba(10, 132, 255, 0.18);
+  --tint-bg-hover: rgba(10, 132, 255, 0.26);
+  --tint-ink: #5cb0ff;
+
+  --sw-on: #2fb350;
+  --sw-off: #3a3a40;
+  --sw-off-border: #767680;
+
+  --ok: #32d74b;
+  --ok-soft: rgba(50, 215, 75, 0.16);
+  --warn: #ff9f0a;
+  --warn-soft: rgba(255, 159, 10, 0.18);
+  --bad: #ff453a;
+  --bad-soft: rgba(255, 69, 58, 0.18);
+  --info: #64d2ff;
+  --info-soft: rgba(100, 210, 255, 0.15);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 6px 20px rgba(0, 0, 0, 0.24);
+  --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.48);
+  --focus-ring: rgba(10, 132, 255, 0.55);
+}
+
+:root[data-width="wide"] { --cmax: 1480px; }
+:root[data-width="std"]  { --cmax: 1280px; }
+:root[data-side="mini"]  { --side-w: 72px; }
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg, #f5f5f7);
+  color: var(--ink, #1d1d1f);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.mono { font-family: var(--font-mono); }
+.tnum { font-variant-numeric: tabular-nums; }
+.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--ink-muted); }
+.faint { color: var(--ink-faint); }
+
+/* ==========================================================================
+   App Shell (Left Sidebar + Main Viewport)
+   ========================================================================== */
+.shell {
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr);
+  min-height: 100vh;
+  transition: grid-template-columns 0.18s ease;
+}
+
+.side {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  background: var(--card);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 10px 12px;
+  z-index: 20;
+  overflow: hidden;
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 6px 14px;
+  min-height: 44px;
+}
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.brand-text { min-width: 0; flex: 1; }
+.brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.brand-sub { font-size: 11px; color: var(--ink-faint); margin-top: 1px; }
+
+.side-toggle {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-pill);
+  border: 0;
+  background: transparent;
+  color: var(--ink-faint);
+  display: grid;
+  place-items: center;
+  flex: none;
+  transition: background 0.14s, color 0.14s;
+}
+.side-toggle:hover { background: var(--fill); color: var(--ink); }
+
+.nav-scroll {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 2px;
+}
+.nav-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  padding: 0 10px 4px;
+  letter-spacing: 0.02em;
+}
+.nav-list { display: flex; flex-direction: column; gap: 2px; }
+.nav-item {
+  height: 36px;
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  transition: background 0.14s, color 0.14s;
+  width: 100%;
+}
+.nav-item:hover { background: var(--fill); color: var(--ink); }
+.nav-item.active {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  font-weight: 600;
+}
+.nav-item svg { width: 16px; height: 16px; flex: none; }
+.nav-item .nav-lbl { flex: 1; min-width: 0; }
+.nav-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.nav-item.active .nav-badge {
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--nav-active-ink);
+}
+:root[data-theme="dark"] .nav-item.active .nav-badge {
+  background: rgba(0, 0, 0, 0.16);
+}
+.nav-badge.warn { background: var(--warn-soft); color: var(--warn); }
+
+.side-foot {
+  margin-top: 10px;
+  padding: 10px 8px 4px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mem-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+.mem-track {
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--fill2);
+  overflow: hidden;
+}
+.mem-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--ok);
+  transform-origin: left center;
+  transform: scaleX(0.39);
+  border-radius: var(--r-pill);
+}
+.host-meta { font-size: 11px; color: var(--ink-faint); }
+
+/* Compact rail mode (72px) */
+:root[data-side="mini"] .brand-text,
+:root[data-side="mini"] .nav-group-label,
+:root[data-side="mini"] .nav-lbl,
+:root[data-side="mini"] .nav-badge,
+:root[data-side="mini"] .side-foot .mem-row span:first-child,
+:root[data-side="mini"] .host-meta { display: none; }
+:root[data-side="mini"] .brand-row { flex-direction: column; gap: 6px; padding: 2px 0 10px; }
+:root[data-side="mini"] .nav-item { justify-content: center; padding: 0; }
+:root[data-side="mini"] .mem-row { justify-content: center; font-size: 10.5px; }
+
+/* Main area */
+.main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  height: var(--topbar-h);
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.topbar-inner {
+  width: 100%;
+  max-width: var(--cmax);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mobile-menu-btn {
+  display: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--card);
+  place-items: center;
+}
+.page-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+.topbar-sp { flex: 1; }
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.content {
+  width: 100%;
+  max-width: var(--cmax);
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ==========================================================================
+   Unified Control Family (Buttons, Split Buttons, Segmented Tabs, Switches)
+   ========================================================================== */
+.btn {
+  height: var(--ctl-h);
+  padding: 0 15px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s, transform 0.1s;
+}
+.btn:hover { background: var(--fill); }
+.btn:active { transform: scale(0.97); }
+.btn.sm {
+  height: var(--ctl-h-sm);
+  padding: 0 11px;
+  font-size: 12px;
+}
+.btn.pri {
+  background: var(--pri);
+  border-color: transparent;
+  color: var(--pri-ink);
+}
+.btn.pri:hover { background: var(--pri-hover); }
+.btn.ghost {
+  background: var(--tint-bg);
+  border-color: transparent;
+  color: var(--tint-ink);
+}
+.btn.ghost:hover { background: var(--tint-bg-hover); }
+.btn.subtle {
+  background: var(--fill);
+  border-color: transparent;
+  color: var(--ink);
+}
+.btn.subtle:hover { background: var(--fill2); }
+.btn.danger {
+  background: var(--bad-soft);
+  border-color: transparent;
+  color: var(--bad);
+}
+.btn.red {
+  background: var(--bad);
+  border-color: transparent;
+  color: #ffffff;
+}
+.btn svg { width: 14px; height: 14px; flex: none; }
+
+/* Split action button (SplitActionButton pattern) */
+.split-wrap { position: relative; display: inline-flex; }
+.split-btn {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: var(--tint-bg);
+}
+.split-btn button {
+  height: var(--ctl-h-sm);
+  border: 0;
+  background: transparent;
+  color: var(--tint-ink);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.14s;
+}
+.split-btn .split-main { padding: 0 10px 0 12px; }
+.split-btn .split-caret {
+  padding: 0 9px 0 7px;
+  border-left: 1px solid rgba(0, 113, 227, 0.22);
+}
+.split-btn button:hover { background: var(--tint-bg-hover); }
+.split-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 186px;
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-pop);
+  padding: 5px;
+  z-index: 35;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+.split-menu.open { display: flex; }
+.split-menu button {
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+  padding: 8px 10px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.split-menu button:hover { background: var(--fill); }
+.split-menu .sm-t { font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.split-menu .sm-d { font-size: 11px; color: var(--ink-faint); }
+
+/* Capsule Segmented Controls & Secondary Page Tabs (NO underline bars) */
+.tabs, .seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--fill2);
+  border-radius: var(--r-pill);
+  padding: 3px;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.tabs button, .seg button {
+  height: 28px;
+  padding: 0 13px;
+  border: 0;
+  background: transparent;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+}
+.seg.sm button { height: 24px; padding: 0 10px; font-size: 12px; }
+.tabs button.on, .seg button.on {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Apple System Green Switch (WCAG 3:1 calibrated) */
+.sw {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--sw-off-border);
+  background: var(--sw-off);
+  padding: 0;
+  flex: none;
+  transition: background 0.16s, border-color 0.16s;
+}
+.sw::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-pill);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sw.on {
+  background: var(--sw-on);
+  border-color: transparent;
+}
+.sw.on::after { transform: translateX(16px); }
+
+/* Tags & Semantic Pills */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-tag);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--fill);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.tag.pill { border-radius: var(--r-pill); }
+.tag.ok   { background: var(--ok-soft); color: var(--ok); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.bad  { background: var(--bad-soft); color: var(--bad); }
+.tag.info { background: var(--info-soft); color: var(--info); }
+
+/* Inputs (10px radius, 36px height) */
+.inp, .sel {
+  height: var(--ctl-h);
+  padding: 0 12px;
+  border-radius: var(--r-ctl);
+  border: 1px solid transparent;
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 13px;
+  width: 100%;
+  transition: border-color 0.14s, background 0.14s;
+}
+.inp.sm, .sel.sm { height: var(--ctl-h-sm); font-size: 12.5px; padding: 0 10px; }
+.inp:focus, .sel:focus {
+  outline: none;
+  background: var(--card);
+  border-color: var(--pri);
+}
+.form-narrow { max-width: 520px; display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+.field .hint { font-size: 11.5px; color: var(--ink-faint); max-width: 72ch; }
+
+/* ==========================================================================
+   12-Column Equal-Height Bento Grid + Card / Inset-Tile Surface Hierarchy
+   Rule: NO 1px border on .tile inside .card (anti card-in-card!)
+   ========================================================================== */
+.bento-row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.span-3  { grid-column: span 3; }
+.span-4  { grid-column: span 4; }
+.span-5  { grid-column: span 5; }
+.span-7  { grid-column: span 7; }
+.span-8  { grid-column: span 8; }
+.span-12 { grid-column: span 12; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+  padding: 16px 20px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.card-hd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--ctl-h-sm);
+}
+.card-hd h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+.card-hd .sp { flex: 1; }
+.card-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+/* Inset tile: tonal stepping only, ZERO 1px solid border! */
+.tile {
+  background: var(--fill);
+  border-radius: var(--r-tile);
+  padding: 12px 14px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: background 0.14s;
+}
+.tile:hover { background: var(--fill2); }
+
+/* KPI Cards */
+.kpi-card {
+  padding: 14px 18px;
+  gap: 6px;
+}
+.kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+.kpi-val {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.kpi-sub {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+/* Public Tunnel Tiles (3-col inside span-8 card) */
+.tunnel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  flex: 1;
+}
+.tunnel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tunnel-name { font-size: 13.5px; font-weight: 600; }
+.addr-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--card);
+  border-radius: 9px;
+  padding: 6px 8px 6px 10px;
+  cursor: pointer;
+  transition: box-shadow 0.14s;
+}
+.addr-bar:hover { box-shadow: 0 0 0 1px var(--line-strong); }
+.addr-bar code {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.addr-bar svg { width: 13px; height: 13px; color: var(--ink-faint); flex: none; }
+.tunnel-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+.link-act {
+  border: 0;
+  background: transparent;
+  color: var(--tint-ink);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.link-act:hover { background: var(--tint-bg); }
+
+/* Cert & Engines Card */
+.cert-box {
+  background: var(--fill);
+  border-radius: var(--r-tile);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bar-track {
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--fill2);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--ok);
+  border-radius: var(--r-pill);
+  transform-origin: left center;
+  transform: scaleX(0.755);
+  transition: transform 0.3s ease;
+}
+.engine-list {
+  display: flex;
+  flex-direction: column;
+}
+.hairline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.hairline-row:first-child { border-top: 0; padding-top: 2px; }
+.hairline-row:last-child { padding-bottom: 0; }
+
+/* Temp-open 30m + Always-on proxy inside unified Operations Card */
+.sub-sec-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.temp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.temp-tile {
+  padding: 10px 12px;
+  gap: 6px;
+}
+.temp-tile.is-open {
+  background: var(--warn-soft);
+}
+.temp-tile .t-title { font-size: 13px; font-weight: 600; }
+.temp-tile .t-host { font-size: 11.5px; color: var(--ink-faint); }
+
+.proxy-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.proxy-mini {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  gap: 10px;
+}
+.proxy-mini.is-off {
+  background: var(--fill);
+}
+.proxy-mini.is-off .pm-name {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+.pm-info { min-width: 0; }
+.pm-name { font-size: 13px; font-weight: 600; }
+.pm-host { font-size: 11.5px; color: var(--ink-faint); margin-top: 1px; }
+
+/* DDNS Hairline Rows (Zero nested boxes!) */
+.ddns-list { display: flex; flex-direction: column; flex: 1; }
+.ddns-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.ddns-row:first-child { border-top: 0; padding-top: 2px; }
+.ddns-domain { font-size: 12.5px; font-weight: 600; }
+.ddns-val { font-size: 11.5px; color: var(--ink-faint); margin-top: 1px; }
+
+/* Activity Strip */
+.log-row {
+  display: grid;
+  grid-template-columns: 62px 58px minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.log-row:first-child { border-top: 0; padding-top: 2px; }
+.log-row:last-child { padding-bottom: 0; }
+
+/* ==========================================================================
+   Tables + Readable Disabled Rule (NEVER opacity: 0.5!)
+   ========================================================================== */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.toolbar .search-box { width: 240px; }
+.toolbar .sp { flex: 1; }
+
+.tbl-wrap { overflow-x: auto; }
+table.tbl {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tbl th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-faint);
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.tbl td {
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  vertical-align: middle;
+}
+.tbl tbody tr:last-child td { border-bottom: 0; }
+.tbl tbody tr:hover td { background: var(--fill); }
+.tbl th.num, .tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Readable Disabled Rule: high-contrast neutral surface + strikethrough + tag */
+.tbl tbody tr.row-disabled td {
+  background: var(--fill);
+  color: var(--ink-muted);
+}
+.tbl tbody tr.row-disabled .rule-title {
+  text-decoration: line-through;
+  color: var(--ink-faint);
+}
+
+/* ==========================================================================
+   Drawer (Add Reverse Proxy + Service Presets) & Modals (Client Export / Guard)
+   ========================================================================== */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.36);
+  z-index: 40;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.backdrop.open { display: flex; }
+
+.modal {
+  width: 100%;
+  max-width: 560px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-modal);
+  box-shadow: var(--shadow-pop);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 88vh;
+  overflow-y: auto;
+}
+.modal-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.modal-hd h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.drawer-backdrop {
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 0;
+}
+.drawer {
+  width: 100%;
+  max-width: 480px;
+  background: var(--card);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-pop);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.preset-chip {
+  border: 1px solid var(--line);
+  background: var(--fill);
+  border-radius: 10px;
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.preset-chip:hover { background: var(--fill2); }
+.preset-chip.on {
+  background: var(--tint-bg);
+  border-color: var(--pri);
+  color: var(--tint-ink);
+  font-weight: 600;
+}
+
+.export-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 144px;
+  gap: 14px;
+  align-items: start;
+}
+.code-box {
+  background: var(--fill);
+  border-radius: var(--r-tile);
+  padding: 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin: 0;
+}
+.qr-box {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #1d1d1f;
+}
+.qr-box span { font-size: 11px; color: #515157; }
+
+/* Dirty banner for Settings unsavedGuard */
+.dirty-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.dirty-bar.show { display: flex; }
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 22px;
+  right: 24px;
+  z-index: 60;
+  background: var(--ink);
+  color: var(--card);
+  padding: 10px 16px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.18s, transform 0.18s;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+
+.page { display: none; flex-direction: column; gap: 16px; }
+.page.active { display: flex; }
+
+/* ==========================================================================
+   Responsive Breakpoints (<= 1120px intermediate, <= 900px drawer)
+   ========================================================================== */
+@media (max-width: 1180px) {
+  .span-8, .span-4, .span-7, .span-5 { grid-column: span 12; }
+  .span-3 { grid-column: span 6; }
+}
+@media (max-width: 900px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .side {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 240px;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--shadow-pop);
+  }
+  .side.mobile-open { transform: translateX(0); }
+  .mobile-menu-btn { display: grid; }
+  .tunnel-grid, .proxy-mini-grid { grid-template-columns: 1fr; }
+  .temp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .export-body { grid-template-columns: 1fr; }
+  .content { padding: 14px 14px 32px; }
+  .topbar { padding: 0 14px; }
+}
+</style>
+</head>
+<body>
+
+<div class="shell">
+  <!-- ================= LEFT SIDEBAR ================= -->
+  <aside class="side" id="sidebar">
+    <div class="brand-row">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/><path d="M12 22V12"/><path d="M21 7l-9 5-9-5"/></svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">NetGate</div>
+        <div class="brand-sub">外网入口控制台</div>
+      </div>
+      <button class="side-toggle" id="btnSideCollapse" title="折叠 / 展开侧栏" aria-label="折叠侧栏">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+      </button>
+    </div>
+
+    <div class="nav-scroll">
+      <div>
+        <div class="nav-group-label">概览</div>
+        <div class="nav-list">
+          <button class="nav-item active" data-page="overview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span class="nav-lbl">仪表盘</span>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="nav-group-label">核心服务</div>
+        <div class="nav-list">
+          <button class="nav-item" data-page="proxy">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a13 13 0 0 1 0 18"/><path d="M12 3a13 13 0 0 0 0 18"/></svg>
+            <span class="nav-lbl">反向代理</span>
+            <span class="nav-badge" id="badgeProxy">6</span>
+          </button>
+          <button class="nav-item" data-page="tunnel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>
+            <span class="nav-lbl">打洞直通</span>
+            <span class="nav-badge">3</span>
+          </button>
+          <button class="nav-item" data-page="ddns">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h10"/></svg>
+            <span class="nav-lbl">动态域名</span>
+            <span class="nav-badge">7</span>
+          </button>
+          <button class="nav-item" data-page="certs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <span class="nav-lbl">证书管理</span>
+            <span class="nav-badge" id="badgeCert">68天</span>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="nav-group-label">维护</div>
+        <div class="nav-list">
+          <button class="nav-item" data-page="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="nav-lbl">系统设置</span>
+            <span class="nav-badge warn">1更新</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-foot">
+      <div class="mem-row">
+        <span>Alpine 节点</span>
+        <span class="mono tnum">84 / 217M</span>
+      </div>
+      <div class="mem-track"><div class="mem-fill"></div></div>
+      <div class="host-meta mono tnum">192.168.1.12 · GOMEMLIMIT</div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN VIEWPORT ================= -->
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button class="mobile-menu-btn" id="btnMobileMenu" aria-label="打开导航">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <h1 class="page-title" id="pageTitle">仪表盘</h1>
+        <span class="tag pill info" title="交互原型预览">交互原型</span>
+        <div class="topbar-sp"></div>
+        <div class="topbar-actions">
+          <div class="seg sm" id="widthSeg" title="切换内容区最大宽度">
+            <button class="on" data-w="std">1280px</button>
+            <button data-w="wide">1480px</button>
+          </div>
+          <button class="btn sm subtle" id="btnSimPort">模拟换端口</button>
+          <button class="btn sm" id="btnTheme">暗夜</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- ==================== PAGE 1: OVERVIEW ==================== -->
+      <section class="page active" id="page-overview">
+        <!-- Row 1: 4 Equal KPI Cards -->
+        <div class="bento-row">
+          <div class="card kpi-card span-3">
+            <div class="kpi-top"><span>反向代理</span><span class="tag ok">Caddy</span></div>
+            <div class="kpi-val tnum" id="kpiProxy">6 / 14</div>
+            <div class="kpi-sub mono tnum">双端口 :443 · :6888</div>
+          </div>
+          <div class="card kpi-card span-3">
+            <div class="kpi-top"><span>打洞直通</span><span class="tag ok">Natter</span></div>
+            <div class="kpi-val tnum">3 / 6</div>
+            <div class="kpi-sub">爱快内核直通 · 零折返</div>
+          </div>
+          <div class="card kpi-card span-3">
+            <div class="kpi-top"><span>动态域名</span><span class="tag ok">ddns-go</span></div>
+            <div class="kpi-val tnum">7 条</div>
+            <div class="kpi-sub">AAAA · A · TXT 全部一致</div>
+          </div>
+          <div class="card kpi-card span-3">
+            <div class="kpi-top"><span>泛域名证书</span><span class="tag ok">5 SAN</span></div>
+            <div class="kpi-val tnum" id="kpiCert">68 天</div>
+            <div class="kpi-sub">自动续期正常</div>
+          </div>
+        </div>
+
+        <!-- Row 2: Equal-Height Core Row (Left 8: Public Tunnels | Right 4: Cert & Engines) -->
+        <div class="bento-row">
+          <div class="card span-8">
+            <div class="card-hd">
+              <h2>实时公网通道</h2>
+              <div class="sp"></div>
+              <button class="btn sm subtle" data-goto="tunnel">全部通道</button>
+            </div>
+            <div class="tunnel-grid" id="ovTunnels"></div>
+            <div class="card-foot">
+              <span>点击地址直接复制 · 端口变动自动同步 Cloudflare 与通知</span>
+              <span class="mono tnum">iKuai DNAT 实时联动</span>
+            </div>
+          </div>
+
+          <div class="card span-4">
+            <div class="card-hd">
+              <h2>TLS 证书与三内核</h2>
+              <div class="sp"></div>
+              <div class="split-wrap">
+                <div class="split-btn">
+                  <button class="split-main" id="btnCertRenew">立即续期</button>
+                  <button class="split-caret" data-split="certMenu" aria-label="更多证书操作">▾</button>
+                </div>
+                <div class="split-menu" id="certMenu">
+                  <button data-act="cert-check"><span class="sm-t">检查到期与续期</span><span class="sm-d">安全检测，近 30 天才触发签发</span></button>
+                  <button data-act="cert-force"><span class="sm-t">强制重新签发</span><span class="sm-d">立即通过 Cloudflare DNS-01 重签</span></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cert-box">
+              <div class="cert-head">
+                <span class="mono" style="font-weight:600">*.example.com</span>
+                <span class="tag ok pill tnum" id="certDaysPill">剩余 68 天</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" id="certBar"></div></div>
+              <div style="display:flex;justify-content:space-between;font-size:11.5px" class="faint">
+                <span>Let's Encrypt · 5 SAN</span>
+                <span class="mono tnum">2027-02-14</span>
+              </div>
+            </div>
+
+            <div class="engine-list">
+              <div class="hairline-row">
+                <span><strong>Caddy</strong> <span class="faint mono">v2.11.9</span></span>
+                <span class="tag ok">运行中 · 34M</span>
+              </div>
+              <div class="hairline-row">
+                <span><strong>Natter</strong> <span class="faint mono">2.2.1</span></span>
+                <span class="tag ok">3 路保活 · 14M</span>
+              </div>
+              <div class="hairline-row">
+                <span><strong>ddns-go</strong> <span class="faint mono">v6.18.0</span></span>
+                <span class="tag ok">IPv6 同步 · 12M</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 3: Equal-Height Daily Operations Row (Left 7: Temp Open + Always-On | Right 5: DDNS) -->
+        <div class="bento-row">
+          <div class="card span-7">
+            <div class="card-hd">
+              <h2>常用入口快捷控制</h2>
+              <div class="sp"></div>
+              <button class="btn sm ghost" id="btnQuickAddProxy">+ 新增反代</button>
+              <button class="btn sm subtle" data-goto="proxy">管理 14 条</button>
+            </div>
+
+            <div class="sub-sec-hd">
+              <span>管理入口 · 临时放行 30 分钟</span>
+              <span class="faint" style="font-weight:400">到点自动关停</span>
+            </div>
+            <div class="temp-grid" id="ovTempGrid"></div>
+
+            <div style="border-top:1px solid var(--line);margin:2px 0"></div>
+
+            <div class="sub-sec-hd">
+              <span>常驻反代服务</span>
+              <span class="faint" style="font-weight:400">点击域名复制 · 右侧即时开关</span>
+            </div>
+            <div class="proxy-mini-grid" id="ovProxyGrid"></div>
+          </div>
+
+          <div class="card span-5">
+            <div class="card-hd">
+              <h2>动态域名同步</h2>
+              <div class="sp"></div>
+              <div class="split-wrap">
+                <div class="split-btn">
+                  <button class="split-main" id="btnDdnsSync">立即同步</button>
+                  <button class="split-caret" data-split="ddnsMenu" aria-label="更多 DDNS 操作">▾</button>
+                </div>
+                <div class="split-menu" id="ddnsMenu">
+                  <button data-act="ddns-sync"><span class="sm-t">全量同步 Cloudflare</span><span class="sm-d">立即对齐 AAAA / A / TXT</span></button>
+                  <button data-act="ddns-diff"><span class="sm-t">仅对比一致性</span><span class="sm-d">只读校验，不写入远端记录</span></button>
+                </div>
+              </div>
+            </div>
+            <div class="ddns-list" id="ovDdnsList"></div>
+            <div class="card-foot">
+              <span id="ddnsSyncTime">最近同步 11:20 · 全部一致</span>
+              <button class="link-act" data-goto="ddns">全部记录 →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 4: Full-Width Compact Activity Strip -->
+        <div class="bento-row">
+          <div class="card span-12">
+            <div class="card-hd">
+              <h2>近期同步流水</h2>
+              <div class="sp"></div>
+              <span class="faint" style="font-size:12px">自动留存最近 200 条</span>
+            </div>
+            <div id="ovLogs"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 2: REVERSE PROXY ==================== -->
+      <section class="page" id="page-proxy">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tabs" id="proxyFilterTabs">
+              <button class="on" data-f="all">全部 (14)</button>
+              <button data-f="on">运行中 (6)</button>
+              <button data-f="temp">临时放行 (0)</button>
+              <button data-f="off">已停用 (8)</button>
+            </div>
+            <div class="sp"></div>
+            <input class="inp sm search-box" id="proxySearch" placeholder="筛选服务名或域名..." />
+            <button class="btn sm pri" id="btnOpenProxyDrawer">+ 新增反代（含预设）</button>
+          </div>
+
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>服务 / 域名</th>
+                  <th>后端目标</th>
+                  <th>类型 / 状态</th>
+                  <th>快捷操作</th>
+                  <th class="num">开关</th>
+                </tr>
+              </thead>
+              <tbody id="proxyTableBody"></tbody>
+            </table>
+          </div>
+          <div class="card-foot">
+            <span>已停用行遵循「可读停用规则」：不降透明度，以删除线 + 明确标签保证暗色对比度</span>
+            <span class="mono">Caddyfile 自动校验后原子热重载</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 3: STUN TUNNELS ==================== -->
+      <section class="page" id="page-tunnel">
+        <div class="card">
+          <div class="card-hd">
+            <h2>STUN 打洞与爱快内核直通</h2>
+            <div class="sp"></div>
+            <button class="btn sm subtle" id="btnSimPort2">模拟端口变动</button>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>通道名称</th>
+                  <th>协议 / 内网口</th>
+                  <th>公网打洞地址</th>
+                  <th>爱快 DNAT 直通目标</th>
+                  <th>联动通知</th>
+                  <th class="num">操作</th>
+                </tr>
+              </thead>
+              <tbody id="tunnelTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 4: DDNS ==================== -->
+      <section class="page" id="page-ddns">
+        <div class="tabs" id="ddnsSubTabs">
+          <button class="on" data-tab="records">同步记录 (7)</button>
+          <button data-tab="engine">ddns-go IPv6 引擎</button>
+        </div>
+
+        <div class="card" id="ddnsTab-records">
+          <div class="card-hd">
+            <h2>Cloudflare 解析记录</h2>
+            <div class="sp"></div>
+            <button class="btn sm ghost" id="btnDdnsSync2">立即全量同步</button>
+          </div>
+          <div class="ddns-list" id="fullDdnsList"></div>
+        </div>
+
+        <div class="card" id="ddnsTab-engine" style="display:none">
+          <div class="card-hd"><h2>ddns-go 本机 IPv6 同步配置</h2></div>
+          <div class="form-narrow">
+            <div class="field">
+              <label>网卡与取址策略</label>
+              <input class="inp mono" value="eth0 · 第 1 个全局公网 IPv6（忽略临时隐私地址）" readonly />
+              <div class="hint">仅由 ddns-go 负责 IPv6 AAAA 同步；IPv4 A/TXT 由 Natter 打洞回调写入，职责不重叠。</div>
+            </div>
+            <div class="field">
+              <label>同步周期</label>
+              <input class="inp mono tnum" value="300 秒" readonly />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 5: CERTS ==================== -->
+      <section class="page" id="page-certs">
+        <div class="card">
+          <div class="card-hd">
+            <h2>泛域名 TLS 证书（Caddy 自动托管）</h2>
+            <div class="sp"></div>
+            <button class="btn sm pri" id="btnCertRenew2">立即检查续期</button>
+          </div>
+          <div class="cert-box">
+            <div class="cert-head">
+              <span class="mono" style="font-size:14px;font-weight:600">*.example.com</span>
+              <span class="tag ok pill tnum">有效 · 剩余 68 天</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill"></div></div>
+            <div class="hairline-row">
+              <span class="muted">SAN 列表（5 组泛域名）</span>
+              <span class="mono">*.example.com · *.ipv6.example.com · *.ipv4.example.com · ...</span>
+            </div>
+            <div class="hairline-row">
+              <span class="muted">签发方式</span>
+              <span>Let's Encrypt · Cloudflare DNS-01（免 80 端口）</span>
+            </div>
+            <div class="hairline-row">
+              <span class="muted">存储位置</span>
+              <span class="mono">/opt/netgate/data/caddy/certificates/</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 6: SETTINGS (Tabs + Narrow Form + Unsaved Guard) ==================== -->
+      <section class="page" id="page-settings">
+        <div class="tabs" id="settingsSubTabs">
+          <button class="on" data-stab="creds">集成凭据</button>
+          <button data-stab="notify">通知渠道</button>
+          <button data-stab="engines">引擎升级</button>
+          <button data-stab="backup">备份恢复</button>
+        </div>
+
+        <div class="dirty-bar" id="settingsDirtyBar">
+          <span>当前设置存在未保存修改（尝试切换页面可体验 unsavedGuard 拦截）</span>
+          <div style="display:flex;gap:8px">
+            <button class="btn sm subtle" id="btnDiscardSettings">放弃更改</button>
+            <button class="btn sm pri" id="btnSaveSettings">保存设置</button>
+          </div>
+        </div>
+
+        <div class="card" id="stab-creds">
+          <div class="card-hd">
+            <h2>集成凭据（窄表单锁宽 520px）</h2>
+            <div class="sp"></div>
+            <span class="tag">环境变量 / 0600 隔离</span>
+          </div>
+          <div class="form-narrow">
+            <div class="field">
+              <label>Cloudflare API Token</label>
+              <input class="inp mono" id="setCfToken" value="cf_demo_token_••••••••9a4f" data-dirty-watch />
+              <div class="hint">统一供给 Caddy DNS-01、ddns-go AAAA 与 Natter A/TXT 回调，只维护一份凭据。</div>
+            </div>
+            <div class="field">
+              <label>爱快路由器地址（内核 DNAT 联动）</label>
+              <input class="inp mono" id="setIkuaiHost" value="http://192.168.1.1" data-dirty-watch />
+            </div>
+            <div class="field">
+              <label>跳板机 Webhook 回调</label>
+              <input class="inp mono" id="setWebhook" value="https://hook.example.test/port-sync" data-dirty-watch />
+            </div>
+            <div style="display:flex;gap:8px;padding-top:4px">
+              <button class="btn pri" id="btnSaveSettings2">保存并测试连通</button>
+              <button class="btn subtle" id="btnTestConn">仅测连通性</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="stab-notify" style="display:none">
+          <div class="card-hd"><h2>通知渠道</h2></div>
+          <div class="form-narrow">
+            <div class="field">
+              <label>Telegram Bot 代理地址</label>
+              <input class="inp mono" value="http://192.168.1.3:7890" data-dirty-watch />
+            </div>
+            <div class="field">
+              <label>接收通知事件</label>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <span class="tag ok pill">打洞端口变更</span>
+                <span class="tag ok pill">证书到期预警 (&lt;15天)</span>
+                <span class="tag pill">临时入口自动关闭</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="stab-engines" style="display:none">
+          <div class="card-hd"><h2>上游三内核独立升级</h2></div>
+          <div class="engine-list">
+            <div class="hairline-row">
+              <div><strong>Caddy</strong> <span class="mono faint">v2.11.9</span></div>
+              <div style="display:flex;align-items:center;gap:8px"><span class="tag warn">有新版 v2.12.0</span><button class="btn sm ghost" id="btnUpgradeCaddy">原子升级</button></div>
+            </div>
+            <div class="hairline-row">
+              <div><strong>Natter</strong> <span class="mono faint">2.2.1</span></div>
+              <span class="tag ok">已是最新</span>
+            </div>
+            <div class="hairline-row">
+              <div><strong>ddns-go</strong> <span class="mono faint">v6.18.0</span></div>
+              <span class="tag ok">已是最新</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="stab-backup" style="display:none">
+          <div class="card-hd">
+            <h2>版本化快照（/opt/netgate/backup/）</h2>
+            <div class="sp"></div>
+            <button class="btn sm pri" id="btnMakeBackup">立即打快照</button>
+          </div>
+          <div class="engine-list" id="backupList">
+            <div class="hairline-row">
+              <span class="mono">v0.1.0-20261207-112000</span>
+              <button class="btn sm subtle" data-restore="v0.1.0-20261207-112000">回滚</button>
+            </div>
+            <div class="hairline-row">
+              <span class="mono">v0.1.0-20261206-210512</span>
+              <button class="btn sm subtle" data-restore="v0.1.0-20261206-210512">回滚</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ================= DRAWER: ADD PROXY WITH SERVICE PRESETS ================= -->
+<div class="backdrop drawer-backdrop" id="proxyDrawer">
+  <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="modal-hd">
+      <h3 id="drawerTitle">新增反向代理（服务预设模板）</h3>
+      <button class="btn sm subtle" data-close="proxyDrawer">关闭</button>
+    </div>
+
+    <div class="field">
+      <label>1. 选择服务预设</label>
+      <div class="preset-grid" id="presetGrid"></div>
+    </div>
+
+    <div class="field">
+      <label>服务名称</label>
+      <input class="inp" id="fProxyName" placeholder="例如 Emby" />
+    </div>
+    <div class="field">
+      <label>公网域名</label>
+      <input class="inp mono" id="fProxyHost" placeholder="emby.example.com" />
+    </div>
+    <div class="field">
+      <label>内网后端地址</label>
+      <input class="inp mono" id="fProxyTarget" placeholder="http://192.168.1.10:8096" />
+    </div>
+
+    <div class="tile">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:12.5px;font-weight:600">预设自动注入项</span>
+        <span class="tag info" id="fPresetBadge">Emby 预设</span>
+      </div>
+      <div class="faint" style="font-size:12px" id="fPresetSummary">自动开启 WebSocket、流媒体大缓冲零超时、透传真实客户端 IP</div>
+    </div>
+
+    <div class="modal-foot" style="margin-top:auto">
+      <button class="btn subtle" data-close="proxyDrawer">取消</button>
+      <button class="btn pri" id="btnSubmitProxy">校验并热重载</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: CLIENT EXPORT (WG / SS / HTTPS + QR) ================= -->
+<div class="backdrop" id="exportModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+    <div class="modal-hd">
+      <h3 id="exportTitle">导出客户端连接配置</h3>
+      <button class="btn sm subtle" data-close="exportModal">关闭</button>
+    </div>
+    <div class="tabs" id="exportTabs">
+      <button class="on" data-et="wg">WireGuard (.conf)</button>
+      <button data-et="ss">Shadowsocks URI</button>
+      <button data-et="web">HTTPS 外网入口</button>
+    </div>
+    <div class="export-body">
+      <pre class="code-box" id="exportCode"></pre>
+      <div class="qr-box">
+        <svg id="exportQrSvg" width="120" height="120" viewBox="0 0 21 21" shape-rendering="crispEdges" aria-label="连接二维码"></svg>
+        <span id="exportQrHint">扫码导入实时端口</span>
+      </div>
+    </div>
+    <div class="faint" style="font-size:11.5px">安全红线：导出内容仅包含当前实时打洞 Endpoint 与脱敏模板，绝不输出服务端私钥。</div>
+    <div class="modal-foot">
+      <button class="btn subtle" data-close="exportModal">关闭</button>
+      <button class="btn pri" id="btnCopyExport">复制配置</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: UNSAVED GUARD ================= -->
+<div class="backdrop" id="guardModal">
+  <div class="modal" style="max-width:420px" role="dialog" aria-modal="true">
+    <div class="modal-hd">
+      <h3>尚未保存的修改</h3>
+    </div>
+    <div class="muted" style="font-size:13.5px">当前系统设置页面有尚未保存的更改，离开将丢失这些修改，确定要继续吗？</div>
+    <div class="modal-foot">
+      <button class="btn subtle" id="btnGuardStay">留下继续编辑</button>
+      <button class="btn red" id="btnGuardLeave">放弃修改并离开</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  /* ==================== Demo State (100% Sanitized) ==================== */
+  const state = {
+    page: 'overview',
+    dirty: false,
+    pendingNav: null,
+    certDays: 68,
+    proxyFilter: 'all',
+    proxyQuery: '',
+    tunnels: [
+      { id: 'web', name: 'Web 反代入口', proto: 'TCP', lanPort: 18888, pubIp: '198.51.100.42', pubPort: 38264, target: '192.168.1.12:6888', sync: ['CF A/TXT', '跳板机', 'TG'], enabled: true, exportType: 'web' },
+      { id: 'ss',  name: 'SS 回家',      proto: 'TCP', lanPort: 23000, pubIp: '198.51.100.42', pubPort: 38262, target: '192.168.1.2:33143', sync: ['CF TXT', 'TG'], enabled: true, exportType: 'ss' },
+      { id: 'wg',  name: 'WG 回家',      proto: 'UDP', lanPort: 25000, pubIp: '198.51.100.42', pubPort: 37959, target: '192.168.1.1:50000', sync: ['CF TXT', 'TG'], enabled: true, exportType: 'wg' },
+      { id: 'ipf', name: 'iperf3 测速',  proto: 'TCP', lanPort: 25201, pubIp: '-', pubPort: 0, target: '192.168.1.10:5201', sync: ['TG'], enabled: false, exportType: 'web' },
+      { id: 'hy',  name: 'HY 备用',      proto: 'UDP', lanPort: 25443, pubIp: '-', pubPort: 0, target: '192.168.1.2:2443',  sync: ['CF TXT'], enabled: false, exportType: 'wg' },
+      { id: 'tr',  name: 'Transmission', proto: 'TCP', lanPort: 25141, pubIp: '-', pubPort: 0, target: '192.168.1.10:51413', sync: ['TG'], enabled: false, exportType: 'web' }
+    ],
+    proxies: [
+      { id: 'emby',  name: 'Emby',          host: 'emby.example.com',  target: 'http://192.168.1.10:8096', mode: 'always', on: true,  tempSec: 0, preset: 'Emby' },
+      { id: 'abook', name: 'Audiobookshell',host: 'abook.example.com', target: 'http://192.168.1.10:13378',mode: 'always', on: true,  tempSec: 0, preset: 'WebSocket' },
+      { id: 'mp',    name: 'MoviePilot',    host: 'mp.example.com',    target: 'http://192.168.1.10:3000', mode: 'always', on: true,  tempSec: 0, preset: 'SPA' },
+      { id: 'olist', name: 'OpenList',      host: 'olist.example.com', target: 'http://192.168.1.10:5244', mode: 'always', on: true,  tempSec: 0, preset: '文件下载' },
+      { id: 'music', name: 'Navidrome',     host: 'music.example.com', target: 'http://192.168.1.10:4533', mode: 'always', on: true,  tempSec: 0, preset: '流媒体' },
+      { id: 'nav',   name: '导航页',        host: 'nav.example.com',   target: 'http://192.168.1.10:8080', mode: 'always', on: true,  tempSec: 0, preset: '静态页' },
+      { id: 'pve',   name: 'PVE 宿主机',    host: 'pve.example.com',   target: 'https://192.168.1.20:8006',mode: 'admin',  on: false, tempSec: 0, preset: 'PVE (noVNC)' },
+      { id: 'nas',   name: '群晖 NAS',      host: 'nas.example.com',   target: 'https://192.168.1.10:5001',mode: 'admin',  on: false, tempSec: 0, preset: '群晖 DSM' },
+      { id: 'ikuai', name: '爱快路由',      host: 'ikuai.example.com', target: 'http://192.168.1.1:80',    mode: 'admin',  on: false, tempSec: 0, preset: '路由器' },
+      { id: 'qb',    name: 'qBittorrent',   host: 'qb.example.com',    target: 'http://192.168.1.10:8085', mode: 'admin',  on: false, tempSec: 0, preset: 'BT 面板' },
+      { id: 'trweb', name: 'TR 面板',       host: 'tr.example.com',    target: 'http://192.168.1.10:9091', mode: 'other',  on: false, tempSec: 0, preset: 'BT 面板' },
+      { id: 'dns',   name: 'LocalDNS',      host: 'dns.example.com',   target: 'http://192.168.1.2:9099',  mode: 'other',  on: false, tempSec: 0, preset: '管理面板' },
+      { id: 'mesh',  name: '组网面板',      host: 'mesh.example.com',  target: 'http://192.168.1.15:8443', mode: 'other',  on: false, tempSec: 0, preset: '管理面板' },
+      { id: 'git',   name: '内网 Git',      host: 'git.example.com',   target: 'http://192.168.1.10:3001', mode: 'other',  on: false, tempSec: 0, preset: 'Git' }
+    ],
+    presets: [
+      { id: 'emby',  label: 'Emby',        name: 'Emby 媒体库', host: 'emby2.example.com', target: 'http://192.168.1.10:8096', desc: '自动开启 WebSocket、流媒体大缓冲零超时、透传真实客户端 IP' },
+      { id: 'pve',   label: 'PVE 宿主机',  name: 'PVE 节点',    host: 'pve2.example.com',  target: 'https://192.168.1.20:8006',desc: '自动开启 tls_insecure_skip_verify + noVNC WebSocket 升级头' },
+      { id: 'nas',   label: '群晖 NAS',    name: '群晖 DSM',    host: 'nas2.example.com',  target: 'https://192.168.1.10:5001',desc: '自动跳过自签 TLS 校验、放宽上传体积上限、开启 WebSocket' },
+      { id: 'ikuai', label: '爱快路由',    name: '爱快主路由',  host: 'rt.example.com',    target: 'http://192.168.1.1:80',    desc: '默认设为仅临时放行 30 分钟，自动补全 Host/Origin 兼容头' },
+      { id: 'qb',    label: 'qBittorrent', name: 'qB 下载器',   host: 'qb2.example.com',   target: 'http://192.168.1.10:8085', desc: '自动改写 Host/Referer 防止 qB WebUI CSRF 拒绝访问' },
+      { id: 'abook', label: 'Audiobook',   name: '有声书库',    host: 'ab2.example.com',   target: 'http://192.168.1.10:13378',desc: '开启 Socket.IO WebSocket 与音频 Range 分片缓存透传' },
+      { id: 'mp',    label: 'MoviePilot',  name: 'MoviePilot',  host: 'mp2.example.com',   target: 'http://192.168.1.10:3000', desc: '开启 SSE 实时日志流零缓冲（flush_interval -1）' },
+      { id: 'custom',label: '自定义',      name: '',            host: '',                  target: 'http://192.168.1.10:',     desc: '标准 HTTPS 反代模板，仅注入 X-Forwarded-For / Proto' }
+    ],
+    logs: [
+      { ts: '11:20:06', tag: 'STUN',   cls: 'ok',   msg: 'Web / SS / WG 3 路公网端口保持在线，Cloudflare A/TXT 与 TG 已一致', ms: '205ms' },
+      { ts: '11:18:19', tag: 'DDNS',   cls: 'info', msg: '本机 eth0 公网 IPv6 与 Cloudflare 2 条 AAAA 记录一致', ms: '92ms' },
+      { ts: '03:02:18', tag: 'TLS',    cls: 'ok',   msg: '泛域名证书（5 SAN）健康巡检通过，剩余 68 天', ms: '44ms' }
+    ],
+    activeExportTab: 'wg'
+  };
+
+  const pageTitles = {
+    overview: '仪表盘',
+    proxy: '反向代理',
+    tunnel: '打洞直通',
+    ddns: '动态域名',
+    certs: '证书管理',
+    settings: '系统设置'
+  };
+
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function copyText(text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    showToast('已复制 ' + (label || text));
+  }
+
+  function fmtCountdown(sec) {
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return m + ':' + s;
+  }
+
+  function ddnsRecords() {
+    const web = state.tunnels[0];
+    const ss  = state.tunnels[1];
+    const wg  = state.tunnels[2];
+    return [
+      { type: 'AAAA', host: '*.example.com',         val: '2001:db8:cafe:1::be24:11ff:fe7f:db20', src: 'ddns-go' },
+      { type: 'AAAA', host: '*.ipv6.example.com',    val: '2001:db8:cafe:1::be24:11ff:fe7f:db20', src: 'ddns-go' },
+      { type: 'A',    host: '*.example.com',         val: web.pubIp,                             src: 'Natter' },
+      { type: 'TXT',  host: '*.ipv4.example.com',    val: web.pubIp + ':' + web.pubPort,         src: 'Natter' },
+      { type: 'TXT',  host: 'ss-gohome.example.com', val: ss.pubIp  + ':' + ss.pubPort,          src: 'Natter' },
+      { type: 'TXT',  host: 'wg-gohome.example.com', val: wg.pubIp  + ':' + wg.pubPort,          src: 'Natter' },
+      { type: 'A',    host: 'home.example.com',      val: web.pubIp,                             src: 'Natter' }
+    ];
+  }
+
+  /* ==================== Renderers ==================== */
+  function renderOverview() {
+    const activeCount = state.proxies.filter(p => p.on || p.tempSec > 0).length;
+    $('#kpiProxy').textContent = activeCount + ' / ' + state.proxies.length;
+    $('#badgeProxy').textContent = String(activeCount);
+    $('#kpiCert').textContent = state.certDays + ' 天';
+    $('#badgeCert').textContent = state.certDays + '天';
+    $('#certDaysPill').textContent = '剩余 ' + state.certDays + ' 天';
+    $('#certBar').style.transform = 'scaleX(' + Math.min(1, state.certDays / 90).toFixed(3) + ')';
+
+    // 1. Public Tunnels (3 inset tiles inside card — zero outer border!)
+    $('#ovTunnels').innerHTML = state.tunnels.slice(0, 3).map(t => {
+      const addr = t.pubIp + ':' + t.pubPort;
+      return `
+        <div class="tile">
+          <div class="tunnel-head">
+            <span class="tunnel-name">${t.name}</span>
+            <span class="tag pill tnum">${t.proto} :${t.lanPort}</span>
+          </div>
+          <div class="addr-bar" data-copy="${addr}" title="点击复制公网地址">
+            <code>${addr}</code>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </div>
+          <div class="tunnel-foot">
+            <span class="mono tnum trunc">→ ${t.target.replace('192.168.1.', '.')}</span>
+            <button class="link-act" data-export="${t.exportType}">导出连接</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    // 2. Temp-open admin tiles (4)
+    $('#ovTempGrid').innerHTML = state.proxies.filter(p => p.mode === 'admin').map(p => {
+      const isOpen = p.tempSec > 0;
+      return `
+        <div class="tile temp-tile ${isOpen ? 'is-open' : ''}">
+          <div class="t-title trunc">${p.name}</div>
+          <div class="t-host mono trunc">${p.host}</div>
+          <button class="btn sm ${isOpen ? 'danger' : 'subtle'}" data-temp="${p.id}" style="margin-top:2px;width:100%">
+            ${isOpen ? '剩余 ' + fmtCountdown(p.tempSec) + ' · 关闭' : '临时开 30m'}
+          </button>
+        </div>`;
+    }).join('');
+
+    // 3. Always-on proxy mini tiles (6)
+    $('#ovProxyGrid').innerHTML = state.proxies.filter(p => p.mode === 'always').map(p => {
+      const webPort = state.tunnels[0].pubPort;
+      const url = 'https://' + p.host + ':' + webPort;
+      return `
+        <div class="tile proxy-mini ${p.on ? '' : 'is-off'}">
+          <div class="pm-info" data-copy="${url}" style="cursor:pointer" title="点击复制外网地址">
+            <div class="pm-name trunc">${p.name}</div>
+            <div class="pm-host mono trunc">${p.host}</div>
+          </div>
+          <button class="sw ${p.on ? 'on' : ''}" role="switch" aria-checked="${p.on}" aria-label="切换 ${p.name}" data-toggle="${p.id}"></button>
+        </div>`;
+    }).join('');
+
+    // 4. DDNS hairline list (zero nested boxes)
+    const recs = ddnsRecords();
+    const ddnsHtml = recs.map(r => `
+      <div class="ddns-row">
+        <span class="tag ${r.type === 'AAAA' ? 'info' : 'ok'}" style="justify-content:center">${r.type}</span>
+        <div style="min-width:0">
+          <div class="ddns-domain mono trunc">${r.host}</div>
+          <div class="ddns-val mono tnum trunc">${r.val}</div>
+        </div>
+        <span class="tag ok pill">一致</span>
+      </div>`).join('');
+    $('#ovDdnsList').innerHTML = ddnsHtml;
+    $('#fullDdnsList').innerHTML = ddnsHtml;
+
+    // 5. Logs
+    $('#ovLogs').innerHTML = state.logs.slice(0, 4).map(l => `
+      <div class="log-row">
+        <span class="mono tnum faint">${l.ts}</span>
+        <span class="tag ${l.cls}">${l.tag}</span>
+        <span class="trunc">${l.msg}</span>
+        <span class="mono tnum faint" style="text-align:right">${l.ms}</span>
+      </div>`).join('');
+  }
+
+  function renderProxyTable() {
+    const q = state.proxyQuery.trim().toLowerCase();
+    const counts = {
+      all: state.proxies.length,
+      on: state.proxies.filter(p => p.on).length,
+      temp: state.proxies.filter(p => p.tempSec > 0).length,
+      off: state.proxies.filter(p => !p.on && p.tempSec === 0).length
+    };
+    $$('#proxyFilterTabs button').forEach(b => {
+      const f = b.dataset.f;
+      const lbl = { all: '全部', on: '运行中', temp: '临时放行', off: '已停用' }[f];
+      b.textContent = lbl + ' (' + counts[f] + ')';
+      b.classList.toggle('on', f === state.proxyFilter);
+    });
+
+    const list = state.proxies.filter(p => {
+      if (state.proxyFilter === 'on' && !p.on) return false;
+      if (state.proxyFilter === 'temp' && p.tempSec === 0) return false;
+      if (state.proxyFilter === 'off' && (p.on || p.tempSec > 0)) return false;
+      if (q && !(p.name.toLowerCase().includes(q) || p.host.toLowerCase().includes(q))) return false;
+      return true;
+    });
+
+    $('#proxyTableBody').innerHTML = list.map(p => {
+      const active = p.on || p.tempSec > 0;
+      const statusTag = p.tempSec > 0
+        ? `<span class="tag warn pill tnum">临时 ${fmtCountdown(p.tempSec)}</span>`
+        : (p.on ? `<span class="tag ok pill">运行中</span>` : `<span class="tag pill">已停用</span>`);
+      return `
+        <tr class="${active ? '' : 'row-disabled'}">
+          <td>
+            <div class="rule-title" style="font-weight:600">${p.name}</div>
+            <div class="mono faint" style="font-size:11.5px">${p.host}</div>
+          </td>
+          <td class="mono">${p.target}</td>
+          <td>${statusTag} <span class="tag" style="margin-left:4px">${p.preset}</span></td>
+          <td>
+            ${p.mode === 'admin'
+              ? `<button class="btn sm ${p.tempSec > 0 ? 'danger' : 'subtle'}" data-temp="${p.id}">${p.tempSec > 0 ? '立即关闭' : '临时开 30m'}</button>`
+              : `<button class="btn sm subtle" data-copy="https://${p.host}:${state.tunnels[0].pubPort}">复制外网链接</button>`
+            }
+          </td>
+          <td class="num">
+            <button class="sw ${p.on ? 'on' : ''}" role="switch" aria-checked="${p.on}" aria-label="切换 ${p.name}" data-toggle="${p.id}"></button>
+          </td>
+        </tr>`;
+    }).join('');
+  }
+
+  function renderTunnelTable() {
+    $('#tunnelTableBody').innerHTML = state.tunnels.map(t => {
+      const addr = t.enabled ? (t.pubIp + ':' + t.pubPort) : '未启用';
+      return `
+        <tr class="${t.enabled ? '' : 'row-disabled'}">
+          <td><strong class="rule-title">${t.name}</strong> ${t.enabled ? '' : '<span class="tag pill" style="margin-left:6px">已停用</span>'}</td>
+          <td class="mono tnum">${t.proto} :${t.lanPort}</td>
+          <td class="mono tnum">${addr}</td>
+          <td class="mono tnum">${t.target}</td>
+          <td>${t.sync.map(s => `<span class="tag">${s}</span>`).join(' ')}</td>
+          <td class="num">
+            ${t.enabled
+              ? `<button class="btn sm ghost" data-export="${t.exportType}">导出连接</button>`
+              : `<button class="btn sm subtle" data-enable-tunnel="${t.id}">启用</button>`
+            }
+          </td>
+        </tr>`;
+    }).join('');
+  }
+
+  function renderPresets() {
+    $('#presetGrid').innerHTML = state.presets.map((pr, idx) =>
+      `<button type="button" class="preset-chip ${idx === 0 ? 'on' : ''}" data-preset="${pr.id}">${pr.label}</button>`
+    ).join('');
+    applyPreset('emby');
+  }
+
+  function applyPreset(id) {
+    const pr = state.presets.find(x => x.id === id) || state.presets[0];
+    $$('#presetGrid .preset-chip').forEach(b => b.classList.toggle('on', b.dataset.preset === id));
+    $('#fProxyName').value = pr.name;
+    $('#fProxyHost').value = pr.host;
+    $('#fProxyTarget').value = pr.target;
+    $('#fPresetBadge').textContent = pr.label + ' 预设';
+    $('#fPresetSummary').textContent = pr.desc;
+  }
+
+  /* ==================== Client Export Modal + Deterministic SVG QR ==================== */
+  function buildExportText(type) {
+    const web = state.tunnels[0];
+    const ss  = state.tunnels[1];
+    const wg  = state.tunnels[2];
+    if (type === 'wg') {
+      return [
+        '[Interface]',
+        '# 安全红线：服务端绝不导出私钥，请在客户端填入本机私钥',
+        'PrivateKey = <CLIENT_PRIVATE_KEY>',
+        'Address = 10.66.66.2/32',
+        'DNS = 192.168.1.2',
+        '',
+        '[Peer]',
+        'PublicKey = <SERVER_PUBLIC_KEY_DEMO>',
+        'Endpoint = ' + wg.pubIp + ':' + wg.pubPort,
+        'AllowedIPs = 192.168.1.0/24',
+        'PersistentKeepalive = 25'
+      ].join('\n');
+    }
+    if (type === 'ss') {
+      return 'ss://YWVzLTI1Ni1nY206ZGVtb19wYXNzd29yZA@' + ss.pubIp + ':' + ss.pubPort + '#NetGate-Home-SS';
+    }
+    return 'https://emby.example.com:' + web.pubPort + '\nhttps://abook.example.com:' + web.pubPort + '\n# 备用直连 IPv6 (443): https://emby.example.com';
+  }
+
+  function drawDeterministicQr(seedStr) {
+    let hash = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) {
+      hash ^= seedStr.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const size = 21;
+    const rects = ['<rect width="21" height="21" fill="#ffffff"/>'];
+    const isFinder = (r, c) =>
+      (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
+    const drawFinder = (ox, oy) => {
+      rects.push(`<rect x="${ox}" y="${oy}" width="7" height="7" fill="#1d1d1f"/>`);
+      rects.push(`<rect x="${ox+1}" y="${oy+1}" width="5" height="5" fill="#ffffff"/>`);
+      rects.push(`<rect x="${ox+2}" y="${oy+2}" width="3" height="3" fill="#1d1d1f"/>`);
+    };
+    drawFinder(0, 0); drawFinder(14, 0); drawFinder(0, 14);
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (isFinder(r, c)) continue;
+        hash = (Math.imul(hash ^ (r * 31 + c), 1103515245) + 12345) >>> 0;
+        if ((hash >>> 16) % 2 === 0) {
+          rects.push(`<rect x="${c}" y="${r}" width="1" height="1" fill="#1d1d1f"/>`);
+        }
+      }
+    }
+    $('#exportQrSvg').innerHTML = rects.join('');
+  }
+
+  function openExportModal(type) {
+    state.activeExportTab = type || 'wg';
+    $$('#exportTabs button').forEach(b => b.classList.toggle('on', b.dataset.et === state.activeExportTab));
+    const txt = buildExportText(state.activeExportTab);
+    $('#exportCode').textContent = txt;
+    $('#exportQrHint').textContent = state.activeExportTab === 'wg' ? 'WireGuard 实时端口二维码' : (state.activeExportTab === 'ss' ? 'Shadowsocks 扫码导入' : '手机浏览器扫码打开');
+    drawDeterministicQr(txt);
+    $('#exportModal').classList.add('open');
+  }
+
+  /* ==================== Navigation + unsavedGuard ==================== */
+  function navigateTo(pageId, bypassGuard) {
+    if (!bypassGuard && state.page === 'settings' && state.dirty && pageId !== 'settings') {
+      state.pendingNav = pageId;
+      $('#guardModal').classList.add('open');
+      return;
+    }
+    state.page = pageId;
+    $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + pageId));
+    $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.page === pageId));
+    $('#pageTitle').textContent = pageTitles[pageId] || '仪表盘';
+    $('#sidebar').classList.remove('mobile-open');
+    renderAll();
+  }
+
+  function setDirty(flag) {
+    state.dirty = flag;
+    $('#settingsDirtyBar').classList.toggle('show', flag);
+  }
+
+  function simulatePortChange() {
+    state.tunnels[0].pubPort = 30000 + Math.floor(Math.random() * 19000);
+    state.tunnels[1].pubPort = 30000 + Math.floor(Math.random() * 19000);
+    state.tunnels[2].pubPort = 30000 + Math.floor(Math.random() * 19000);
+    const now = new Date();
+    const ts = now.toTimeString().slice(0, 8);
+    state.logs.unshift({
+      ts,
+      tag: 'STUN',
+      cls: 'warn',
+      msg: `检测到公网端口变更（Web:${state.tunnels[0].pubPort} / WG:${state.tunnels[2].pubPort}），已联动 Cloudflare 与爱快 DNAT`,
+      ms: '188ms'
+    });
+    $('#ddnsSyncTime').textContent = '最近同步 ' + ts.slice(0, 5) + ' · 全部一致';
+    renderAll();
+    showToast('已模拟 NAT 重映射并同步公网通道、DDNS 与客户端导出');
+  }
+
+  function renderAll() {
+    renderOverview();
+    renderProxyTable();
+    renderTunnelTable();
+  }
+
+  /* ==================== Event Bindings ==================== */
+  $$('.nav-item').forEach(b => b.addEventListener('click', () => navigateTo(b.dataset.page)));
+  document.addEventListener('click', (e) => {
+    const goto = e.target.closest('[data-goto]');
+    if (goto) { navigateTo(goto.dataset.goto); return; }
+
+    const cp = e.target.closest('[data-copy]');
+    if (cp) { copyText(cp.dataset.copy); return; }
+
+    const exp = e.target.closest('[data-export]');
+    if (exp) { openExportModal(exp.dataset.export); return; }
+
+    const tgl = e.target.closest('[data-toggle]');
+    if (tgl) {
+      const p = state.proxies.find(x => x.id === tgl.dataset.toggle);
+      if (p) {
+        p.on = !p.on;
+        renderAll();
+        showToast(p.name + (p.on ? ' 已启用并热重载 Caddy' : ' 已停用'));
+      }
+      return;
+    }
+
+    const tmp = e.target.closest('[data-temp]');
+    if (tmp) {
+      const p = state.proxies.find(x => x.id === tmp.dataset.temp);
+      if (p) {
+        p.tempSec = p.tempSec > 0 ? 0 : 1800;
+        renderAll();
+        showToast(p.tempSec > 0 ? `${p.name} 已临时放行 30 分钟` : `${p.name} 已立即关停`);
+      }
+      return;
+    }
+
+    const enT = e.target.closest('[data-enable-tunnel]');
+    if (enT) {
+      const t = state.tunnels.find(x => x.id === enT.dataset.enableTunnel);
+      if (t) {
+        t.enabled = true;
+        t.pubIp = '198.51.100.42';
+        t.pubPort = 32000 + Math.floor(Math.random() * 15000);
+        renderAll();
+        showToast(t.name + ' 已启动保活');
+      }
+      return;
+    }
+
+    const closeBtn = e.target.closest('[data-close]');
+    if (closeBtn) {
+      $('#' + closeBtn.dataset.close).classList.remove('open');
+      return;
+    }
+
+    const splitCaret = e.target.closest('[data-split]');
+    if (splitCaret) {
+      const menu = $('#' + splitCaret.dataset.split);
+      const wasOpen = menu.classList.contains('open');
+      $$('.split-menu').forEach(m => m.classList.remove('open'));
+      if (!wasOpen) menu.classList.add('open');
+      return;
+    }
+
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      $$('.split-menu').forEach(m => m.classList.remove('open'));
+      if (act.dataset.act === 'cert-check') showToast('证书剩余 ' + state.certDays + ' 天，无需续期');
+      if (act.dataset.act === 'cert-force') { state.certDays = 90; renderAll(); showToast('已通过 Cloudflare DNS-01 强制重签，有效期 90 天'); }
+      if (act.dataset.act === 'ddns-sync')  showToast('已全量对齐 Cloudflare 7 条解析记录');
+      if (act.dataset.act === 'ddns-diff')  showToast('只读对比完成：7/7 条解析完全一致');
+      return;
+    }
+
+    const prBtn = e.target.closest('[data-preset]');
+    if (prBtn) { applyPreset(prBtn.dataset.preset); return; }
+
+    const rst = e.target.closest('[data-restore]');
+    if (rst) { showToast('已预览回滚快照 ' + rst.dataset.restore); return; }
+
+    if (!e.target.closest('.split-wrap')) {
+      $$('.split-menu').forEach(m => m.classList.remove('open'));
+    }
+  });
+
+  // Topbar controls
+  $('#btnSideCollapse').addEventListener('click', () => {
+    const mini = document.documentElement.dataset.side === 'mini';
+    document.documentElement.dataset.side = mini ? 'full' : 'mini';
+  });
+  $('#btnMobileMenu').addEventListener('click', () => $('#sidebar').classList.toggle('mobile-open'));
+  $('#btnTheme').addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+    $('#btnTheme').textContent = dark ? '暗夜' : '浅色';
+  });
+  $$('#widthSeg button').forEach(b => b.addEventListener('click', () => {
+    $$('#widthSeg button').forEach(x => x.classList.toggle('on', x === b));
+    document.documentElement.dataset.width = b.dataset.w;
+  }));
+  $('#btnSimPort').addEventListener('click', simulatePortChange);
+  $('#btnSimPort2').addEventListener('click', simulatePortChange);
+
+  // Proxy filter & search & drawer
+  $$('#proxyFilterTabs button').forEach(b => b.addEventListener('click', () => {
+    state.proxyFilter = b.dataset.f;
+    renderProxyTable();
+  }));
+  $('#proxySearch').addEventListener('input', (e) => {
+    state.proxyQuery = e.target.value;
+    renderProxyTable();
+  });
+  $('#btnOpenProxyDrawer').addEventListener('click', () => $('#proxyDrawer').classList.add('open'));
+  $('#btnQuickAddProxy').addEventListener('click', () => $('#proxyDrawer').classList.add('open'));
+  $('#btnSubmitProxy').addEventListener('click', () => {
+    const name = $('#fProxyName').value.trim();
+    const host = $('#fProxyHost').value.trim();
+    const target = $('#fProxyTarget').value.trim();
+    if (!name || !host || !target) { showToast('请填写完整服务名、域名和后端地址'); return; }
+    state.proxies.unshift({
+      id: 'p_' + Date.now(),
+      name, host, target,
+      mode: 'always',
+      on: true,
+      tempSec: 0,
+      preset: $('#fPresetBadge').textContent.replace(' 预设', '')
+    });
+    $('#proxyDrawer').classList.remove('open');
+    renderAll();
+    showToast(`已新增 ${name}，Caddyfile 校验通过并热重载`);
+  });
+
+  // Export modal tabs & copy
+  $$('#exportTabs button').forEach(b => b.addEventListener('click', () => openExportModal(b.dataset.et)));
+  $('#btnCopyExport').addEventListener('click', () => copyText($('#exportCode').textContent, '客户端连接配置'));
+
+  // Cert & DDNS primary buttons
+  $('#btnCertRenew').addEventListener('click', () => showToast('证书健康（剩余 ' + state.certDays + ' 天），已跳过重复签发'));
+  $('#btnCertRenew2').addEventListener('click', () => showToast('证书健康（剩余 ' + state.certDays + ' 天）'));
+  $('#btnDdnsSync').addEventListener('click', () => showToast('已触发 ddns-go + Cloudflare 全量同步（7/7 一致）'));
+  $('#btnDdnsSync2').addEventListener('click', () => showToast('已触发 ddns-go + Cloudflare 全量同步'));
+
+  // DDNS subtabs
+  $$('#ddnsSubTabs button').forEach(b => b.addEventListener('click', () => {
+    $$('#ddnsSubTabs button').forEach(x => x.classList.toggle('on', x === b));
+    $('#ddnsTab-records').style.display = b.dataset.tab === 'records' ? '' : 'none';
+    $('#ddnsTab-engine').style.display  = b.dataset.tab === 'engine'  ? '' : 'none';
+  }));
+
+  // Settings subtabs & unsavedGuard
+  $$('#settingsSubTabs button').forEach(b => b.addEventListener('click', () => {
+    $$('#settingsSubTabs button').forEach(x => x.classList.toggle('on', x === b));
+    ['creds', 'notify', 'engines', 'backup'].forEach(k => {
+      $('#stab-' + k).style.display = b.dataset.stab === k ? '' : 'none';
+    });
+  }));
+  $$('[data-dirty-watch]').forEach(el => el.addEventListener('input', () => setDirty(true)));
+  $('#btnSaveSettings').addEventListener('click', () => { setDirty(false); showToast('系统设置已原子保存'); });
+  $('#btnSaveSettings2').addEventListener('click', () => { setDirty(false); showToast('凭据已保存并通过连通测试'); });
+  $('#btnDiscardSettings').addEventListener('click', () => { setDirty(false); showToast('已放弃未保存更改'); });
+  $('#btnTestConn').addEventListener('click', () => showToast('Cloudflare API / 爱快 / Webhook 连通正常'));
+  $('#btnUpgradeCaddy').addEventListener('click', () => showToast('演示模式：已备份旧二进制并准备原子替换 Caddy'));
+  $('#btnMakeBackup').addEventListener('click', () => {
+    const stamp = 'v0.1.0-' + new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const row = document.createElement('div');
+    row.className = 'hairline-row';
+    row.innerHTML = `<span class="mono">${stamp}</span><button class="btn sm subtle" data-restore="${stamp}">回滚</button>`;
+    $('#backupList').prepend(row);
+    showToast('已创建快照 ' + stamp);
+  });
+
+  // Unsaved Guard Modal actions
+  $('#btnGuardStay').addEventListener('click', () => {
+    state.pendingNav = null;
+    $('#guardModal').classList.remove('open');
+  });
+  $('#btnGuardLeave').addEventListener('click', () => {
+    const dest = state.pendingNav;
+    state.pendingNav = null;
+    setDirty(false);
+    $('#guardModal').classList.remove('open');
+    if (dest) navigateTo(dest, true);
+  });
+
+  // Backdrop click / Esc close
+  $$('.backdrop').forEach(bd => bd.addEventListener('click', (e) => {
+    if (e.target === bd) bd.classList.remove('open');
+  }));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') $$('.backdrop.open').forEach(b => b.classList.remove('open'));
+  });
+
+  // 1s tick for temp 30m countdowns
+  setInterval(() => {
+    let changed = false;
+    state.proxies.forEach(p => {
+      if (p.tempSec > 0) {
+        p.tempSec--;
+        changed = true;
+      }
+    });
+    if (changed) renderAll();
+  }, 1000);
+
+  renderPresets();
+  renderAll();
+})();
+</script>
+</body>
+</html>
+

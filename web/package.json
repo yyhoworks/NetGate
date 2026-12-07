@@ -1,0 +1,30 @@
+{
+  "name": "netgate-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "gen:api": "openapi-typescript ../docs/api/openapi.yaml --default-non-nullable false -o src/api/schema.ts",
+    "guard": "node scripts/check-guardrails.mjs",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "build": "vite build && node scripts/build-manifest.mjs",
+    "verify": "npm run guard && npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.77.0",
+    "openapi-fetch": "^0.15.0",
+    "qrcode": "^1.5.4",
+    "vue": "^3.5.22",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "openapi-typescript": "^7.10.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.9",
+    "vue-tsc": "^3.1.1"
+  }
+}

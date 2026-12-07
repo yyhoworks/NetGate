@@ -1,0 +1,23 @@
+#!/sbin/openrc-run
+# NetGate Control Plane OpenRC Service Template
+# Copy to /etc/init.d/netgate on Alpine Linux target node.
+
+description="NetGate Control Plane"
+supervisor=supervise-daemon
+command="/opt/netgate/bin/netgate"
+command_args="serve --root /opt/netgate"
+export GOGC="40"
+export GOMEMLIMIT="32MiB"
+respawn_delay=2
+respawn_max=0
+output_log="/var/log/netgate/netgate.log"
+error_log="/var/log/netgate/netgate.log"
+
+depend() {
+	need net
+	after caddy ddns-go
+}
+
+start_pre() {
+	checkpath -d -m 0755 /var/log/netgate /opt/netgate/run /opt/netgate/data/gen /opt/netgate/backup
+}

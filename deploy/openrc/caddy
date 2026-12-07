@@ -1,0 +1,36 @@
+#!/sbin/openrc-run
+# Caddy v2 OpenRC Service Template for NetGate (256MB Alpine tuned)
+
+description="Caddy Web Server (NetGate Managed)"
+supervisor=supervise-daemon
+command="/opt/netgate/bin/caddy"
+command_args="run --config /opt/netgate/data/gen/Caddyfile --adapter caddyfile"
+export GOGC="50"
+export GOMEMLIMIT="64MiB"
+export XDG_DATA_HOME="/opt/netgate/data"
+export XDG_CONFIG_HOME="/opt/netgate/data"
+respawn_delay=2
+respawn_max=0
+extra_started_commands="reload"
+output_log="/var/log/netgate/caddy.log"
+error_log="/var/log/netgate/caddy.log"
+
+depend() {
+	need net
+}
+
+start_pre() {
+	checkpath -d -m 0755 /var/log/netgate /opt/netgate/data/caddy /opt/netgate/data/gen
+	if [ -f /opt/netgate/etc/secrets.env ]; then
+		set -a
+		. /opt/netgate/etc/secrets.env
+		set +a
+	fi
+	/opt/netgate/bin/caddy validate --config /opt/netgate/data/gen/Caddyfile --adapter caddyfile || return 1
+}
+
+reload() {
+	ebegin "Reloading Caddy"
+	/opt/netgate/bin/caddy reload --config /opt/netgate/data/gen/Caddyfile --adapter caddyfile
+	eend $?
+}
