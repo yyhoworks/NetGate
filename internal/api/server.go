@@ -12,28 +12,46 @@ import (
 	"time"
 
 	"github.com/yyhoworks/netgate/internal/caddy"
+	"github.com/yyhoworks/netgate/internal/ddns"
+	"github.com/yyhoworks/netgate/internal/pipeline"
 	"github.com/yyhoworks/netgate/internal/store"
 )
 
 const APILevel = 1
 
-type Server struct {
-	version string
-	store   *store.Store
-	caddy   *caddy.Manager
-	static  fs.FS
-	now     func() time.Time
-	mux     *http.ServeMux
+type ServerOptions struct {
+	Version      string
+	Store        *store.Store
+	Caddy        *caddy.Manager
+	Ddns         *ddns.Manager
+	Pipeline     *pipeline.Processor
+	CaddyDataDir string
+	StaticFS     fs.FS
 }
 
-func NewServer(version string, st *store.Store, cm *caddy.Manager, staticFS fs.FS) *Server {
+type Server struct {
+	version      string
+	store        *store.Store
+	caddy        *caddy.Manager
+	ddns         *ddns.Manager
+	pipeline     *pipeline.Processor
+	caddyDataDir string
+	static       fs.FS
+	now          func() time.Time
+	mux          *http.ServeMux
+}
+
+func NewServer(opts ServerOptions) *Server {
 	s := &Server{
-		version: version,
-		store:   st,
-		caddy:   cm,
-		static:  staticFS,
-		now:     time.Now,
-		mux:     http.NewServeMux(),
+		version:      opts.Version,
+		store:        opts.Store,
+		caddy:        opts.Caddy,
+		ddns:         opts.Ddns,
+		pipeline:     opts.Pipeline,
+		caddyDataDir: opts.CaddyDataDir,
+		static:       opts.StaticFS,
+		now:          time.Now,
+		mux:          http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s
@@ -43,8 +61,6 @@ func (s *Server) Handler() http.Handler {
 	return s.mux
 }
 
-// StartExpiryWatcher runs in the background to automatically close expired
-// temporary admin reverse proxy rules and reload Caddy.
 func (s *Server) StartExpiryWatcher(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
@@ -93,14 +109,18 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/proxies/{id}/temp-open", s.handleTempOpenProxy)
 	s.mux.HandleFunc("GET /api/v1/caddy/preview", s.handleCaddyPreview)
 	s.mux.HandleFunc("GET /api/v1/tunnels", s.handleListTunnels)
+	s.mux.HandleFunc("PATCH /api/v1/tunnels/{id}", s.handleUpdateTunnel)
+	s.mux.HandleFunc("POST /api/v1/tunnels/hook", s.handleTunnelHook)
 	s.mux.HandleFunc("GET /api/v1/ddns/records", s.handleListDdnsRecords)
+	s.mux.HandleFunc("POST /api/v1/ddns/sync", s.handleDdnsSync)
+	s.mux.HandleFunc("GET /api/v1/ddns/preview", s.handleDdnsPreview)
 	s.mux.HandleFunc("GET /api/v1/certs", s.handleCertStatus)
+	s.mux.HandleFunc("POST /api/v1/certs/renew", s.handleCertRenew)
 	s.mux.HandleFunc("GET /api/v1/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/v1/settings", s.handlePutSettings)
 
 	if s.static != nil {
-		fileServer := http.FileServer(http.FS(s.static))
-		s.mux.Handle("/", fileServer)
+		s.mux.Handle("/", http.FileServer(http.FS(s.static)))
 	}
 }
 
@@ -115,11 +135,7 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 }
 
 func decodeJSON(r *http.Request, dst any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
-	if err := dec.Decode(dst); err != nil {
-		return err
-	}
-	return nil
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(dst)
 }
 
 func mapStoreErr(w http.ResponseWriter, err error) {

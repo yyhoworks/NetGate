@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/yyhoworks/netgate/internal/caddy"
+	"github.com/yyhoworks/netgate/internal/ddns"
 	"github.com/yyhoworks/netgate/internal/store"
 )
 
@@ -27,13 +29,14 @@ func (s *Server) buildEngines() []store.EngineStatus {
 }
 
 func (s *Server) buildCertStatus() store.CertStatus {
-	return store.CertStatus{
-		PrimaryDomain: "*.example.com",
-		SanCount:      5,
-		DaysRemaining: 68,
-		ExpiresAt:     "2027-02-14",
-		Issuer:        "Let's Encrypt · Cloudflare DNS-01",
+	return caddy.InspectCertStatus(s.caddyDataDir, s.now())
+}
+
+func (s *Server) resolveLocalIPv6() string {
+	if ip := ddns.DetectLocalGlobalIPv6("eth0"); ip != "" {
+		return ip
 	}
+	return "2001:db8:cafe:1::be24:11ff:fe7f:db20"
 }
 
 func (s *Server) buildDdnsRecords(tunnels []store.TunnelRule) []store.DdnsRecord {
@@ -53,9 +56,10 @@ func (s *Server) buildDdnsRecords(tunnels []store.TunnelRule) []store.DdnsRecord
 			wgIP, wgPort = t.PublicIP, t.PublicPort
 		}
 	}
+	v6 := s.resolveLocalIPv6()
 	return []store.DdnsRecord{
-		{RecordType: "AAAA", Host: "*.example.com", Value: "2001:db8:cafe:1::be24:11ff:fe7f:db20", Source: "ddns-go", InSync: true},
-		{RecordType: "AAAA", Host: "*.ipv6.example.com", Value: "2001:db8:cafe:1::be24:11ff:fe7f:db20", Source: "ddns-go", InSync: true},
+		{RecordType: "AAAA", Host: "*.example.com", Value: v6, Source: "ddns-go", InSync: true},
+		{RecordType: "AAAA", Host: "*.ipv6.example.com", Value: v6, Source: "ddns-go", InSync: true},
 		{RecordType: "A", Host: "*.example.com", Value: webIP, Source: "natter", InSync: true},
 		{RecordType: "TXT", Host: "*.ipv4.example.com", Value: fmt.Sprintf("%s:%d", webIP, webPort), Source: "natter", InSync: true},
 		{RecordType: "TXT", Host: "ss-gohome.example.com", Value: fmt.Sprintf("%s:%d", ssIP, ssPort), Source: "natter", InSync: true},
@@ -218,55 +222,6 @@ func (s *Server) handleCaddyPreview(w http.ResponseWriter, _ *http.Request) {
 		"activeCount":   active,
 		"generatedPath": s.caddy.GeneratedPath(),
 	})
-}
-
-func (s *Server) handleListTunnels(w http.ResponseWriter, _ *http.Request) {
-	items, err := s.store.ListTunnels()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
-}
-
-func (s *Server) handleListDdnsRecords(w http.ResponseWriter, _ *http.Request) {
-	tunnels, err := s.store.ListTunnels()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"syncedAt": s.now().Format("15:04"),
-		"items":    s.buildDdnsRecords(tunnels),
-	})
-}
-
-func (s *Server) handleCertStatus(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.buildCertStatus())
-}
-
-func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
-	cfg, err := s.store.GetSettings()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, cfg)
-}
-
-func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
-	var in store.Settings
-	if err := decodeJSON(r, &in); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json body")
-		return
-	}
-	saved, err := s.store.SaveSettings(in)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	_ = s.store.AppendLog("SYS", "ok", "系统集成设置已原子保存", 12, s.now())
-	writeJSON(w, http.StatusOK, saved)
 }
 
 func (s *Server) syncCaddy(now time.Time, logMsg string, started time.Time) error {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: NetGate Control Plane API
-  version: 0.1.0
+  version: 0.2.0
   description: Single source of truth for NetGate Go backend and Vue 3.5 WebUI.
 servers:
   - url: /api/v1
@@ -164,6 +164,52 @@ paths:
                     items:
                       $ref: "#/components/schemas/TunnelRule"
 
+  /tunnels/{id}:
+    patch:
+      operationId: updateTunnel
+      summary: Enable or disable a STUN tunnel rule
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: Updated tunnel
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TunnelRule"
+
+  /tunnels/hook:
+    post:
+      operationId: reportTunnelEvent
+      summary: Idempotent Natter STUN port-change webhook (updates DB, CF A/TXT, webhook, TG)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TunnelHookPayload"
+      responses:
+        "200":
+          description: Pipeline result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TunnelHookResult"
+
   /ddns/records:
     get:
       operationId: listDdnsRecords
@@ -175,19 +221,56 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, syncedAt]
+                required: [items, syncedAt, localIpv6]
                 properties:
                   syncedAt:
+                    type: string
+                  localIpv6:
                     type: string
                   items:
                     type: array
                     items:
                       $ref: "#/components/schemas/DdnsRecord"
 
+  /ddns/sync:
+    post:
+      operationId: syncDdns
+      summary: Trigger DDNS sync or read-only consistency diff
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode:
+                  type: string
+                  enum: [sync, diff]
+      responses:
+        "200":
+          description: Sync result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+
+  /ddns/preview:
+    get:
+      operationId: previewDdnsConfig
+      summary: Preview generated data/gen/ddns-go.yaml with masked secrets
+      responses:
+        "200":
+          description: Masked ddns-go YAML preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigPreviewResponse"
+
   /certs:
     get:
       operationId: getCertStatus
-      summary: Get wildcard TLS certificate status
+      summary: Get wildcard TLS certificate status (parsed from real x509 PEM when present)
       responses:
         "200":
           description: Certificate status
@@ -195,6 +278,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CertStatus"
+
+  /certs/renew:
+    post:
+      operationId: renewCert
+      summary: Inspect or trigger TLS certificate renewal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [force]
+              properties:
+                force:
+                  type: boolean
+      responses:
+        "200":
+          description: Renewal result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
 
   /settings:
     get:
@@ -233,6 +338,26 @@ components:
         ok:
           type: boolean
 
+    ActionResult:
+      type: object
+      required: [ok, message, dryRun]
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
+        dryRun:
+          type: boolean
+
+    ConfigPreviewResponse:
+      type: object
+      required: [content, generatedPath]
+      properties:
+        content:
+          type: string
+        generatedPath:
+          type: string
+
     CaddyPreviewResponse:
       type: object
       required: [content, activeCount, generatedPath]
@@ -243,6 +368,37 @@ components:
           type: integer
         generatedPath:
           type: string
+
+    TunnelHookPayload:
+      type: object
+      required: [tunnelId, protocol, publicIp, publicPort]
+      properties:
+        tunnelId:
+          type: string
+        protocol:
+          type: string
+          enum: [TCP, UDP]
+        publicIp:
+          type: string
+        publicPort:
+          type: integer
+          minimum: 1
+          maximum: 65535
+
+    TunnelHookResult:
+      type: object
+      required: [changed, tunnelId, publicAddr, actions]
+      properties:
+        changed:
+          type: boolean
+        tunnelId:
+          type: string
+        publicAddr:
+          type: string
+        actions:
+          type: array
+          items:
+            type: string
 
     HealthResponse:
       type: object
@@ -390,7 +546,7 @@ components:
 
     CertStatus:
       type: object
-      required: [primaryDomain, sanCount, daysRemaining, expiresAt, issuer]
+      required: [primaryDomain, sanCount, daysRemaining, expiresAt, issuer, source]
       properties:
         primaryDomain:
           type: string
@@ -402,6 +558,9 @@ components:
           type: string
         issuer:
           type: string
+        source:
+          type: string
+          enum: [x509, demo]
 
     ActivityLog:
       type: object

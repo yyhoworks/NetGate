@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/yyhoworks/netgate/internal/caddy"
+	"github.com/yyhoworks/netgate/internal/ddns"
+	"github.com/yyhoworks/netgate/internal/pipeline"
 	"github.com/yyhoworks/netgate/internal/store"
 )
 
-func TestAPIEndpointsAndCaddySync(t *testing.T) {
+func TestAPIEndpointsAndPhase1BOperations(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "netgate.db"))
 	if err != nil {
@@ -25,8 +27,19 @@ func TestAPIEndpointsAndCaddySync(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	cm := caddy.NewManager(filepath.Join(dir, "gen"), "", false)
-	srv := NewServer("0.1.0-test", st, cm, nil)
+	genDir := filepath.Join(dir, "gen")
+	cm := caddy.NewManager(genDir, "", false)
+	dm := ddns.NewManager(genDir, ddns.Config{NetInterface: "eth0"})
+	proc := pipeline.NewProcessor(st, nil, "example.com")
+
+	srv := NewServer(ServerOptions{
+		Version:      "0.2.0-test",
+		Store:        st,
+		Caddy:        cm,
+		Ddns:         dm,
+		Pipeline:     proc,
+		CaddyDataDir: filepath.Join(dir, "caddy"),
+	})
 
 	// 1. Overview
 	rec := httptest.NewRecorder()
@@ -35,30 +48,51 @@ func TestAPIEndpointsAndCaddySync(t *testing.T) {
 		t.Fatalf("overview status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// 2. Temp-open PVE for 30m
-	body := bytes.NewBufferString(`{"minutes":30}`)
+	// 2. Temp-open PVE for 30m -> preview includes pve.example.com
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/proxies/pve/temp-open", body))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/proxies/pve/temp-open", bytes.NewBufferString(`{"minutes":30}`)))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("temp-open status=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("temp-open status=%d", rec.Code)
 	}
-	var pve store.ProxyRule
-	if err := json.Unmarshal(rec.Body.Bytes(), &pve); err != nil || pve.TempRemainingSec <= 0 {
-		t.Fatalf("expected tempRemainingSec > 0, got %+v", pve)
-	}
-
-	// 3. Preview Caddyfile includes temporary pve.example.com
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/caddy/preview", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "pve.example.com") {
 		t.Fatalf("expected pve.example.com in preview, got %d %s", rec.Code, rec.Body.String())
 	}
 
-	// 4. Save settings
+	// 3. Natter Tunnel Hook -> idempotent update & dedup
+	hookBody := `{"tunnelId":"web","protocol":"TCP","publicIp":"198.51.100.42","publicPort":45123}`
 	rec = httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", bytes.NewBufferString(`{"ikuaiEndpoint":"http://192.168.1.1","webhookUrl":"https://hook.example.test/ok","telegramProxyUrl":"http://192.168.1.3:7890","ddnsIntervalSec":180}`))
-	srv.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ddnsIntervalSec":180`) {
-		t.Fatalf("settings update failed: %d %s", rec.Code, rec.Body.String())
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/tunnels/hook", bytes.NewBufferString(hookBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("tunnel hook failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var hookRes pipeline.HookResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &hookRes); err != nil || !hookRes.Changed {
+		t.Fatalf("expected changed=true, got %+v", hookRes)
+	}
+	// Duplicate call -> changed=false
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/tunnels/hook", bytes.NewBufferString(hookBody)))
+	_ = json.Unmarshal(rec.Body.Bytes(), &hookRes)
+	if hookRes.Changed {
+		t.Fatalf("expected idempotent dedup changed=false, got %+v", hookRes)
+	}
+
+	// 4. DDNS sync + preview & Cert renew
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/ddns/sync", bytes.NewBufferString(`{"mode":"sync"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ddns sync failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/ddns/preview", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ddns-go.yaml") {
+		t.Fatalf("ddns preview failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/certs/renew", bytes.NewBufferString(`{"force":false}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cert renew failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

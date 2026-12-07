@@ -14,11 +14,14 @@ import (
 
 	"github.com/yyhoworks/netgate/internal/api"
 	"github.com/yyhoworks/netgate/internal/caddy"
+	"github.com/yyhoworks/netgate/internal/ddns"
+	"github.com/yyhoworks/netgate/internal/integration/cloudflare"
+	"github.com/yyhoworks/netgate/internal/pipeline"
 	"github.com/yyhoworks/netgate/internal/store"
 	webui "github.com/yyhoworks/netgate/web"
 )
 
-const version = "0.1.0-mvp"
+const version = "0.2.0-mvp"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
@@ -41,11 +44,14 @@ func runServe(args []string) {
 	listenAddr := fs.String("listen", "127.0.0.1:8080", "HTTP listen address")
 	caddyBin := fs.String("caddy-bin", "", "Path to upstream caddy binary (optional)")
 	reloadCaddy := fs.Bool("reload-caddy", false, "Invoke caddy reload after atomic Caddyfile swap")
+	zoneName := fs.String("zone", "example.com", "Primary DNS zone name")
+	netIface := fs.String("iface", "eth0", "Network interface for local IPv6 DDNS")
 	seedDemo := fs.Bool("seed-demo", false, "Seed sanitized demo records if database is empty")
 	_ = fs.Parse(args)
 
 	dbPath := filepath.Join(*rootDir, "netgate.db")
 	genDir := filepath.Join(*rootDir, "gen")
+	caddyDataDir := filepath.Join(*rootDir, "caddy")
 
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -66,12 +72,32 @@ func runServe(args []string) {
 		}
 	}
 
+	cfToken := os.Getenv("CF_API_TOKEN")
+	cfCli := cloudflare.NewClient(cfToken)
+	dm := ddns.NewManager(genDir, ddns.Config{
+		NetInterface: *netIface,
+		Domains:      []string{"*." + *zoneName, "*.ipv6." + *zoneName},
+		CFToken:      cfToken,
+	})
+	if err := dm.Apply(); err != nil {
+		log.Printf("initial ddns-go render warning: %v", err)
+	}
+	proc := pipeline.NewProcessor(st, cfCli, *zoneName)
+
 	staticFS, err := webui.DistFS()
 	if err != nil {
 		log.Fatalf("load embedded webui: %v", err)
 	}
 
-	srv := api.NewServer(version, st, cm, staticFS)
+	srv := api.NewServer(api.ServerOptions{
+		Version:      version,
+		Store:        st,
+		Caddy:        cm,
+		Ddns:         dm,
+		Pipeline:     proc,
+		CaddyDataDir: caddyDataDir,
+		StaticFS:     staticFS,
+	})
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	go srv.StartExpiryWatcher(ctx)

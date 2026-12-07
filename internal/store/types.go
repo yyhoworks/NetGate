@@ -71,6 +71,7 @@ type CertStatus struct {
 	DaysRemaining int    `json:"daysRemaining"`
 	ExpiresAt     string `json:"expiresAt"`
 	Issuer        string `json:"issuer"`
+	Source        string `json:"source"` // x509 | demo
 }
 
 type EngineStatus struct {

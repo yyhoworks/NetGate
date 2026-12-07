@@ -6,11 +6,15 @@ export type ProxyRule = components['schemas']['ProxyRule']
 export type ProxyRuleInput = components['schemas']['ProxyRuleInput']
 export type ProxyRulePatch = components['schemas']['ProxyRulePatch']
 export type TunnelRule = components['schemas']['TunnelRule']
+export type TunnelHookPayload = components['schemas']['TunnelHookPayload']
+export type TunnelHookResult = components['schemas']['TunnelHookResult']
 export type DdnsRecord = components['schemas']['DdnsRecord']
 export type CertStatus = components['schemas']['CertStatus']
 export type EngineStatus = components['schemas']['EngineStatus']
 export type SettingsPayload = components['schemas']['SettingsPayload']
 export type CaddyPreview = components['schemas']['CaddyPreviewResponse']
+export type ConfigPreview = components['schemas']['ConfigPreviewResponse']
+export type ActionResult = components['schemas']['ActionResult']
 
 export const apiClient = createClient<paths>({
   baseUrl: './api/v1'
@@ -71,15 +75,48 @@ export async function listTunnels(): Promise<TunnelRule[]> {
   return data.items
 }
 
-export async function listDdnsRecords(): Promise<{ syncedAt: string; items: DdnsRecord[] }> {
+export async function updateTunnel(id: string, enabled: boolean): Promise<TunnelRule> {
+  const { data, error } = await apiClient.PATCH('/tunnels/{id}', {
+    params: { path: { id } },
+    body: { enabled }
+  })
+  if (error || !data) throw new Error('更新打洞通道失败')
+  return data
+}
+
+export async function reportTunnelEvent(body: TunnelHookPayload): Promise<TunnelHookResult> {
+  const { data, error } = await apiClient.POST('/tunnels/hook', { body })
+  if (error || !data) throw new Error('提交端口变动回调失败')
+  return data
+}
+
+export async function listDdnsRecords(): Promise<{ syncedAt: string; localIpv6: string; items: DdnsRecord[] }> {
   const { data, error } = await apiClient.GET('/ddns/records')
   if (error || !data) throw new Error('无法加载 DDNS 记录')
+  return data
+}
+
+export async function syncDdns(mode: 'sync' | 'diff'): Promise<ActionResult> {
+  const { data, error } = await apiClient.POST('/ddns/sync', { body: { mode } })
+  if (error || !data) throw new Error('DDNS 同步请求失败')
+  return data
+}
+
+export async function previewDdnsConfig(): Promise<ConfigPreview> {
+  const { data, error } = await apiClient.GET('/ddns/preview')
+  if (error || !data) throw new Error('无法读取 ddns-go.yaml 预览')
   return data
 }
 
 export async function getCertStatus(): Promise<CertStatus> {
   const { data, error } = await apiClient.GET('/certs')
   if (error || !data) throw new Error('无法加载证书状态')
+  return data
+}
+
+export async function renewCert(force: boolean): Promise<ActionResult> {
+  const { data, error } = await apiClient.POST('/certs/renew', { body: { force } })
+  if (error || !data) throw new Error('证书续期操作失败')
   return data
 }
 

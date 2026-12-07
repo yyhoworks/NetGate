@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import {
   createProxy,
   fetchOverview,
+  renewCert,
+  syncDdns,
   tempOpenProxy,
   updateProxy,
   type OverviewData
@@ -148,6 +150,26 @@ async function onCreateProxy(payload: DrawerProxySubmit) {
   }
 }
 
+async function onCertRenew(force: boolean) {
+  try {
+    const res = await renewCert(force)
+    await loadOverview()
+    showToast(res.message)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '证书操作失败')
+  }
+}
+
+async function onDdnsSync(mode: 'sync' | 'diff') {
+  try {
+    const res = await syncDdns(mode)
+    await loadOverview()
+    showToast(res.message)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : 'DDNS 同步失败')
+  }
+}
+
 let tickTimer: ReturnType<typeof setInterval> | null = null
 onMounted(() => {
   loadOverview()
@@ -186,8 +208,8 @@ onBeforeUnmount(() => {
         :expires-at="data.cert.expiresAt"
         :scale-ratio="certScaleRatio(data.cert.daysRemaining)"
         :engines="data.engines"
-        @renew="showToast(`证书健康（剩余 ${data.cert.daysRemaining} 天），已跳过重复签发`)"
-        @action="(id) => showToast(id === 'force' ? '已触发 Cloudflare DNS-01 重签任务' : '证书到期巡检通过')"
+        @renew="onCertRenew(false)"
+        @action="(id) => onCertRenew(id === 'force')"
       />
     </div>
 
@@ -210,8 +232,8 @@ onBeforeUnmount(() => {
           <SplitActionButton
             primary-label="立即同步"
             :options="ddnsOptions"
-            @primary="showToast('已触发 ddns-go + Cloudflare 全量对齐')"
-            @select="(id) => showToast(id === 'diff' ? '只读对比完成：7/7 条一致' : '全量同步完成')"
+            @primary="onDdnsSync('sync')"
+            @select="(id) => onDdnsSync(id === 'diff' ? 'diff' : 'sync')"
           />
         </div>
 

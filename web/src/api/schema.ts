@@ -125,6 +125,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tunnels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Enable or disable a STUN tunnel rule */
+        patch: operations["updateTunnel"];
+        trace?: never;
+    };
+    "/tunnels/hook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Idempotent Natter STUN port-change webhook (updates DB, CF A/TXT, webhook, TG) */
+        post: operations["reportTunnelEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ddns/records": {
         parameters: {
             query?: never;
@@ -142,6 +176,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ddns/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger DDNS sync or read-only consistency diff */
+        post: operations["syncDdns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ddns/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview generated data/gen/ddns-go.yaml with masked secrets */
+        get: operations["previewDdnsConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/certs": {
         parameters: {
             query?: never;
@@ -149,10 +217,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get wildcard TLS certificate status */
+        /** Get wildcard TLS certificate status (parsed from real x509 PEM when present) */
         get: operations["getCertStatus"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certs/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect or trigger TLS certificate renewal */
+        post: operations["renewCert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -184,10 +269,32 @@ export interface components {
         OkResponse: {
             ok: boolean;
         };
+        ActionResult: {
+            ok: boolean;
+            message: string;
+            dryRun: boolean;
+        };
+        ConfigPreviewResponse: {
+            content: string;
+            generatedPath: string;
+        };
         CaddyPreviewResponse: {
             content: string;
             activeCount: number;
             generatedPath: string;
+        };
+        TunnelHookPayload: {
+            tunnelId: string;
+            /** @enum {string} */
+            protocol: "TCP" | "UDP";
+            publicIp: string;
+            publicPort: number;
+        };
+        TunnelHookResult: {
+            changed: boolean;
+            tunnelId: string;
+            publicAddr: string;
+            actions: string[];
         };
         HealthResponse: {
             /** @enum {string} */
@@ -267,6 +374,8 @@ export interface components {
             daysRemaining: number;
             expiresAt: string;
             issuer: string;
+            /** @enum {string} */
+            source: "x509" | "demo";
         };
         ActivityLog: {
             timestamp: string;
@@ -505,6 +614,58 @@ export interface operations {
             };
         };
     };
+    updateTunnel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated tunnel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelRule"];
+                };
+            };
+        };
+    };
+    reportTunnelEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelHookPayload"];
+            };
+        };
+        responses: {
+            /** @description Pipeline result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelHookResult"];
+                };
+            };
+        };
+    };
     listDdnsRecords: {
         parameters: {
             query?: never;
@@ -522,8 +683,56 @@ export interface operations {
                 content: {
                     "application/json": {
                         syncedAt: string;
+                        localIpv6: string;
                         items: components["schemas"]["DdnsRecord"][];
                     };
+                };
+            };
+        };
+    };
+    syncDdns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    mode: "sync" | "diff";
+                };
+            };
+        };
+        responses: {
+            /** @description Sync result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    previewDdnsConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Masked ddns-go YAML preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigPreviewResponse"];
                 };
             };
         };
@@ -544,6 +753,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CertStatus"];
+                };
+            };
+        };
+    };
+    renewCert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    force: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Renewal result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
                 };
             };
         };
