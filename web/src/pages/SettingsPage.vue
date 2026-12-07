@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import {
   applyLuckyImport,
   checkEngineUpdate,
+  clearDemoRules,
   createBackup,
   getSettings,
   listBackups,
@@ -10,6 +11,8 @@ import {
   previewLuckyImport,
   restoreBackup,
   saveSettings,
+  testCloudflare,
+  testTelegram,
   type BackupSnapshot,
   type EngineStatus,
   type LuckyImportPreview,
@@ -23,23 +26,23 @@ const { showToast } = useToast()
 
 const activeTab = ref<'creds' | 'notify' | 'lucky' | 'engines' | 'backup'>('creds')
 const form = ref<SettingsPayload>({
-  zoneName: 'example.com',
-  netInterface: 'eth0',
-  ikuaiEndpoint: 'http://192.168.1.1',
-  webhookUrl: 'https://hook.example.test/port-sync',
-  telegramProxyUrl: 'http://192.168.1.3:7890',
-  telegramChatId: '',
-  ddnsIntervalSec: 300,
-  cloudflareTokenConfigured: false,
-  telegramConfigured: false,
-  cloudflareToken: '',
-  telegramBotToken: ''
+  zoneName: 'example.com', netInterface: 'eth0', acmeEmail: '',
+  certDomains: ['*.example.com', '*.ipv6.example.com', '*.ipv4.example.com'], listenPorts: [443, 6888],
+  ikuaiEndpoint: 'http://192.168.1.1', webhookUrl: 'https://hook.example.test/port-sync',
+  telegramProxyUrl: 'http://192.168.1.3:7890', telegramChatId: '',
+  ddnsIntervalSec: 300, ddnsTtl: 120,
+  ddnsIpv6Enabled: true, ddnsIpv6GetType: 'netInterface', ddnsIpv6Url: 'https://6.ipw.cn', ddnsIpv6Reg: '@1',
+  ddnsIpv6Domains: ['*.example.com', '*.ipv6.example.com'],
+  ddnsIpv4Enabled: false, ddnsIpv4GetType: 'url', ddnsIpv4Url: 'https://4.ipw.cn', ddnsIpv4Domains: [],
+  cloudflareTokenConfigured: false, telegramConfigured: false, cloudflareToken: '', telegramBotToken: ''
 })
 const engines = ref<EngineStatus[]>([])
 const backups = ref<BackupSnapshot[]>([])
 const backupNote = ref('')
 const dirty = ref(false)
 const saving = ref(false)
+const testingCf = ref(false)
+const testingTg = ref(false)
 
 const luckyLoading = ref(false)
 const luckyApplying = ref(false)
@@ -70,6 +73,41 @@ async function onSave() {
     showToast(err instanceof Error ? err.message : '保存设置失败')
   } finally {
     saving.value = false
+  }
+}
+
+async function onTestCloudflare() {
+  testingCf.value = true
+  try {
+    const res = await testCloudflare()
+    showToast(res.message)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : 'Cloudflare 连通性测试失败')
+  } finally {
+    testingCf.value = false
+  }
+}
+
+async function onTestTelegram() {
+  testingTg.value = true
+  try {
+    const res = await testTelegram()
+    showToast(res.message)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : 'Telegram 测试发送失败')
+  } finally {
+    testingTg.value = false
+  }
+}
+
+async function onClearDemo() {
+  if (!window.confirm('确认清空全部反代与打洞规则吗？系统会自动先留存一份当前快照。')) return
+  try {
+    const res = await clearDemoRules()
+    backups.value = await listBackups()
+    showToast(res.message)
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '清空失败')
   }
 }
 
@@ -167,7 +205,7 @@ onMounted(loadAll)
 
       <div class="form-narrow">
         <label class="field">
-          <span>主域名（同步作用于 Caddy 泛域名证书、DDNS 与打洞解析）</span>
+          <span>主域名（Cloudflare Zone，例如 example.com）</span>
           <input v-model="form.zoneName" class="inp mono" placeholder="example.com" @input="dirty = true" />
         </label>
         <label class="field">
@@ -189,15 +227,14 @@ onMounted(loadAll)
           <input v-model="form.ikuaiEndpoint" class="inp mono" @input="dirty = true" />
         </label>
         <label class="field">
-          <span>跳板机 Webhook 回调</span>
+          <span>跳板机 Webhook 回调（支持 GET 模板 #{ip} / #{port} / #{ipAddr} 或 JSON POST）</span>
           <input v-model="form.webhookUrl" class="inp mono" @input="dirty = true" />
-        </label>
-        <label class="field">
-          <span>ddns-go 同步间隔（秒，60–3600）</span>
-          <input v-model.number="form.ddnsIntervalSec" type="number" min="60" max="3600" class="inp mono tnum" @input="dirty = true" />
         </label>
         <div class="actions">
           <button type="button" class="btn pri" :disabled="!dirty || saving" @click="onSave">保存并热生效</button>
+          <button type="button" class="btn subtle" :disabled="testingCf" @click="onTestCloudflare">
+            {{ testingCf ? '检测中...' : '测试 Cloudflare 连通性' }}
+          </button>
         </div>
       </div>
     </div>
@@ -231,6 +268,9 @@ onMounted(loadAll)
         </label>
         <div class="actions">
           <button type="button" class="btn pri" :disabled="!dirty || saving" @click="onSave">保存设置</button>
+          <button type="button" class="btn subtle" :disabled="testingTg" @click="onTestTelegram">
+            {{ testingTg ? '发送中...' : '发送测试消息' }}
+          </button>
         </div>
       </div>
     </div>
@@ -271,6 +311,7 @@ onMounted(loadAll)
         <div class="sp" />
         <input v-model="backupNote" class="inp sm note-inp" placeholder="快照备注（可选）" />
         <button type="button" class="btn sm pri" @click="onCreateBackup">立即打快照</button>
+        <button type="button" class="btn sm danger" @click="onClearDemo">清空全部规则</button>
       </div>
 
       <div v-if="backups.length === 0" class="tile">
@@ -290,48 +331,16 @@ onMounted(loadAll)
 </template>
 
 <style scoped>
-.settings-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
+.settings-wrap { display: flex; flex-direction: column; gap: 16px; }
 .dirty-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: var(--warn-soft);
-  color: var(--warn);
-  border-radius: 14px;
-  padding: 10px 14px;
-  font-size: 12.5px;
-  font-weight: 500;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--warn-soft); color: var(--warn); border-radius: 14px;
+  padding: 10px 14px; font-size: 12.5px; font-weight: 500;
 }
-.dirty-acts,
-.row-acts,
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-.ver-gap {
-  margin-left: 8px;
-}
-.note-inp {
-  width: 180px;
-}
-.snap-meta {
-  min-width: 0;
-}
-.strong-txt {
-  font-weight: 600;
-}
+.dirty-acts, .row-acts, .actions { display: flex; align-items: center; gap: 8px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+.ver-gap { margin-left: 8px; }
+.note-inp { width: 180px; }
+.snap-meta { min-width: 0; }
+.strong-txt { font-weight: 600; }
 </style>

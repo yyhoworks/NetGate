@@ -140,7 +140,7 @@ export interface paths {
         delete: operations["deleteTunnel"];
         options?: never;
         head?: never;
-        /** Enable or disable a STUN tunnel rule */
+        /** Update any field or toggle an existing STUN tunnel rule */
         patch: operations["updateTunnel"];
         trace?: never;
     };
@@ -367,6 +367,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/test-cloudflare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read-only Cloudflare zone connectivity verification */
+        post: operations["testCloudflare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/test-telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test message through the configured Telegram bot and proxy */
+        post: operations["testTelegram"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/clear-demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Snapshot current DB and clear all proxy and tunnel rules */
+        post: operations["clearDemoRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -473,6 +524,7 @@ export interface components {
             id: string;
             name: string;
             host: string;
+            extraHosts?: string[];
             target: string;
             /** @enum {string} */
             mode: "always" | "admin" | "other";
@@ -481,10 +533,12 @@ export interface components {
             preset: string;
             websocket: boolean;
             tlsInsecureSkipVerify: boolean;
+            lanOnly: boolean;
         };
         ProxyRuleInput: {
             name: string;
             host: string;
+            extraHosts?: string[];
             target: string;
             /** @enum {string} */
             mode: "always" | "admin" | "other";
@@ -492,10 +546,12 @@ export interface components {
             enabled?: boolean;
             tlsInsecureSkipVerify?: boolean;
             websocket?: boolean;
+            lanOnly?: boolean;
         };
         ProxyRulePatch: {
             name?: string;
             host?: string;
+            extraHosts?: string[];
             target?: string;
             /** @enum {string} */
             mode?: "always" | "admin" | "other";
@@ -503,6 +559,7 @@ export interface components {
             preset?: string;
             tlsInsecureSkipVerify?: boolean;
             websocket?: boolean;
+            lanOnly?: boolean;
         };
         TunnelRule: {
             id: string;
@@ -515,8 +572,15 @@ export interface components {
             forwardTarget: string;
             enabled: boolean;
             syncTargets: string[];
+            stunServer: string;
+            dnsARecords: string[];
+            dnsTxtRecords: string[];
+            webhookEnabled: boolean;
+            telegramEnabled: boolean;
+            notifyTemplate?: string;
         };
         TunnelRuleInput: {
+            id?: string;
             name: string;
             /** @enum {string} */
             protocol: "TCP" | "UDP";
@@ -524,6 +588,27 @@ export interface components {
             forwardTarget: string;
             enabled?: boolean;
             syncTargets?: string[];
+            stunServer?: string;
+            dnsARecords?: string[];
+            dnsTxtRecords?: string[];
+            webhookEnabled?: boolean;
+            telegramEnabled?: boolean;
+            notifyTemplate?: string;
+        };
+        TunnelRulePatch: {
+            name?: string;
+            /** @enum {string} */
+            protocol?: "TCP" | "UDP";
+            lanPort?: number;
+            forwardTarget?: string;
+            enabled?: boolean;
+            syncTargets?: string[];
+            stunServer?: string;
+            dnsARecords?: string[];
+            dnsTxtRecords?: string[];
+            webhookEnabled?: boolean;
+            telegramEnabled?: boolean;
+            notifyTemplate?: string;
         };
         DdnsRecord: {
             /** @enum {string} */
@@ -563,11 +648,26 @@ export interface components {
         SettingsPayload: {
             zoneName: string;
             netInterface: string;
+            acmeEmail: string;
+            certDomains: string[];
+            listenPorts: number[];
             ikuaiEndpoint: string;
             webhookUrl: string;
             telegramProxyUrl: string;
             telegramChatId?: string;
             ddnsIntervalSec: number;
+            ddnsTtl: number;
+            ddnsIpv6Enabled: boolean;
+            /** @enum {string} */
+            ddnsIpv6GetType: "netInterface" | "url";
+            ddnsIpv6Url: string;
+            ddnsIpv6Reg: string;
+            ddnsIpv6Domains: string[];
+            ddnsIpv4Enabled: boolean;
+            /** @enum {string} */
+            ddnsIpv4GetType: "netInterface" | "url";
+            ddnsIpv4Url: string;
+            ddnsIpv4Domains: string[];
             cloudflareTokenConfigured?: boolean;
             telegramConfigured?: boolean;
             /** @description Write-only Cloudflare API Token (omitted/empty keeps current token) */
@@ -845,9 +945,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    enabled: boolean;
-                };
+                "application/json": components["schemas"]["TunnelRulePatch"];
             };
         };
         responses: {
@@ -1205,6 +1303,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsPayload"];
+                };
+            };
+        };
+    };
+    testCloudflare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Test result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    testTelegram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Test result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    clearDemoRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Clear result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
                 };
             };
         };

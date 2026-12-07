@@ -77,10 +77,11 @@ func runServe(args []string) {
 		}
 	}
 
-	// Prefer UI-saved zone/interface in SQLite if user configured them in WebUI
+	// Prefer UI-saved settings in SQLite if user configured them in WebUI
 	effectiveZone := *zoneName
 	effectiveIface := *netIface
-	if savedCfg, err := st.GetSettings(); err == nil {
+	savedCfg, savedErr := st.GetSettings()
+	if savedErr == nil {
 		if savedCfg.ZoneName != "" && savedCfg.ZoneName != "example.com" {
 			effectiveZone = savedCfg.ZoneName
 		}
@@ -90,6 +91,13 @@ func runServe(args []string) {
 	}
 
 	cm := caddy.NewManager(genDir, *caddyBin, effectiveZone, *reloadCaddy)
+	if savedErr == nil {
+		cm.UpdateOptions(caddy.RenderOptions{
+			AcmeEmail:     savedCfg.AcmeEmail,
+			WildcardHosts: savedCfg.CertDomains,
+			Ports:         savedCfg.ListenPorts,
+		})
+	}
 	if proxies, err := st.ListProxies(time.Now()); err == nil {
 		if _, err := cm.Apply(proxies, time.Now()); err != nil {
 			log.Printf("initial caddy render warning: %v", err)
@@ -98,11 +106,28 @@ func runServe(args []string) {
 
 	cfToken := vault.Get("CF_API_TOKEN")
 	cfCli := cloudflare.NewClient(cfToken)
-	dm := ddns.NewManager(genDir, ddns.Config{
+	ddnsCfg := ddns.Config{
 		NetInterface: effectiveIface,
 		Domains:      []string{"*." + effectiveZone, "*.ipv6." + effectiveZone},
 		CFToken:      cfToken,
-	})
+	}
+	if savedErr == nil {
+		ddnsCfg = ddns.Config{
+			NetInterface: effectiveIface,
+			CFToken:      cfToken,
+			TTL:          savedCfg.DdnsTtl,
+			IPv6Enabled:  savedCfg.DdnsIpv6Enabled,
+			IPv6GetType:  savedCfg.DdnsIpv6GetType,
+			IPv6URL:      savedCfg.DdnsIpv6Url,
+			IPv6Reg:      savedCfg.DdnsIpv6Reg,
+			IPv6Domains:  savedCfg.DdnsIpv6Domains,
+			IPv4Enabled:  savedCfg.DdnsIpv4Enabled,
+			IPv4GetType:  savedCfg.DdnsIpv4GetType,
+			IPv4URL:      savedCfg.DdnsIpv4Url,
+			IPv4Domains:  savedCfg.DdnsIpv4Domains,
+		}
+	}
+	dm := ddns.NewManager(genDir, ddnsCfg)
 	if err := dm.Apply(); err != nil {
 		log.Printf("initial ddns-go render warning: %v", err)
 	}

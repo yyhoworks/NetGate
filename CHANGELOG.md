@@ -2,6 +2,16 @@
 
 All notable changes to NetGate are documented in this file.
 
+## [v0.3.0] - 2026-12-07
+
+### Added
+- **Full WebUI Configuration Parity (Reverse Proxy, DDNS, STUN Tunnels, TLS Certs, Connectivity Tests)**:
+  - **Reverse Proxy (`ProxyPage` / `ProxyDrawer`)**: Added full rule editing, multi-host binding (`extraHosts`, e.g. dual-stack/API aliases per rule), category selection (`always` / `admin` / `other`), WebSocket & skip-TLS toggles, **LAN Only (`403`)** private-range ACL toggle, and automatic path-bearing upstream rewrite in `Caddyfile`.
+  - **DDNS Configuration (`DdnsPage`)**: Added full editable DDNS task form directly on the DDNS page — IPv6 (`AAAA`) & IPv4 (`A`) enable switches, multi-line domain lists, acquisition mode (`netInterface` vs `url`), interface name, `ipv6reg`, TTL, and sync interval, atomically rendered to `data/gen/ddns-go.yaml` and dynamically reflected in the record overview.
+  - **STUN Tunnels (`TunnelPage` / `TunnelDrawer`)**: Added full tunnel editing, per-tunnel STUN server (`stunServer`), per-tunnel Cloudflare `A` / `TXT` domain lists, Webhook & Telegram toggles, custom notification template (`#{ip}`, `#{port}`, `#{ipAddr}`), and Lucky-compatible GET placeholder Webhook dispatch in `internal/integration/notify`.
+  - **TLS Certificates (`CertsPage`)**: Added editable ACME email (`acmeEmail`), wildcard SAN domain list (`certDomains`), and HTTPS listen ports (`listenPorts`, default `443, 6888`) with instant `Caddyfile` validation.
+  - **System Utilities (`SettingsPage`)**: Added read-only Cloudflare Zone connectivity test (`POST /api/v1/settings/test-cloudflare`), Telegram test message (`POST /api/v1/settings/test-telegram`), and one-click clear rules with automatic backup (`POST /api/v1/system/clear-demo`).
+
 ## [v0.2.1] - 2026-12-07
 
 ### Fixed

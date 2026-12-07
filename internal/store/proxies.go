@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -9,7 +10,7 @@ import (
 
 func (s *Store) ListProxies(now time.Time) ([]ProxyRule, error) {
 	rows, err := s.db.Query(`
-		SELECT id, name, host, target, mode, enabled, temp_until, preset, websocket, tls_insecure
+		SELECT id, name, host, extra_hosts_json, target, mode, enabled, temp_until, preset, websocket, tls_insecure, lan_only
 		FROM proxy_rules
 		ORDER BY sort_order ASC, created_at DESC`)
 	if err != nil {
@@ -21,13 +22,16 @@ func (s *Store) ListProxies(now time.Time) ([]ProxyRule, error) {
 	nowUnix := now.Unix()
 	for rows.Next() {
 		var r ProxyRule
-		var enabled, ws, tlsIns int
-		if err := rows.Scan(&r.ID, &r.Name, &r.Host, &r.Target, &r.Mode, &enabled, &r.TempUntil, &r.Preset, &ws, &tlsIns); err != nil {
+		var extraJSON string
+		var enabled, ws, tlsIns, lanOnly int
+		if err := rows.Scan(&r.ID, &r.Name, &r.Host, &extraJSON, &r.Target, &r.Mode, &enabled, &r.TempUntil, &r.Preset, &ws, &tlsIns, &lanOnly); err != nil {
 			return nil, err
 		}
+		_ = json.Unmarshal([]byte(extraJSON), &r.ExtraHosts)
 		r.Enabled = enabled != 0
 		r.Websocket = ws != 0
 		r.TLSInsecureSkipVerify = tlsIns != 0
+		r.LanOnly = lanOnly != 0
 		if r.TempUntil > nowUnix {
 			r.TempRemainingSec = int(r.TempUntil - nowUnix)
 		}
@@ -38,20 +42,23 @@ func (s *Store) ListProxies(now time.Time) ([]ProxyRule, error) {
 
 func (s *Store) GetProxy(id string, now time.Time) (ProxyRule, error) {
 	var r ProxyRule
-	var enabled, ws, tlsIns int
+	var extraJSON string
+	var enabled, ws, tlsIns, lanOnly int
 	err := s.db.QueryRow(`
-		SELECT id, name, host, target, mode, enabled, temp_until, preset, websocket, tls_insecure
+		SELECT id, name, host, extra_hosts_json, target, mode, enabled, temp_until, preset, websocket, tls_insecure, lan_only
 		FROM proxy_rules WHERE id = ?`, id).
-		Scan(&r.ID, &r.Name, &r.Host, &r.Target, &r.Mode, &enabled, &r.TempUntil, &r.Preset, &ws, &tlsIns)
+		Scan(&r.ID, &r.Name, &r.Host, &extraJSON, &r.Target, &r.Mode, &enabled, &r.TempUntil, &r.Preset, &ws, &tlsIns, &lanOnly)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProxyRule{}, ErrNotFound
 	}
 	if err != nil {
 		return ProxyRule{}, err
 	}
+	_ = json.Unmarshal([]byte(extraJSON), &r.ExtraHosts)
 	r.Enabled = enabled != 0
 	r.Websocket = ws != 0
 	r.TLSInsecureSkipVerify = tlsIns != 0
+	r.LanOnly = lanOnly != 0
 	if r.TempUntil > now.Unix() {
 		r.TempRemainingSec = int(r.TempUntil - now.Unix())
 	}
@@ -77,11 +84,14 @@ func (s *Store) CreateProxy(in ProxyRuleInput, now time.Time) (ProxyRule, error)
 	if preset == "" {
 		preset = "自定义"
 	}
+	extras := filterExtraHosts(in.Host, in.ExtraHosts)
+	extraJSON, _ := json.Marshal(extras)
 	id := newID("px")
 	_, err := s.db.Exec(`
-		INSERT INTO proxy_rules (id, name, host, target, mode, enabled, temp_until, preset, websocket, tls_insecure, sort_order, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?)`,
-		id, in.Name, in.Host, in.Target, mode, boolToInt(enabled), preset, boolToInt(in.Websocket), boolToInt(in.TLSInsecureSkipVerify), now.Unix())
+		INSERT INTO proxy_rules (id, name, host, extra_hosts_json, target, mode, enabled, temp_until, preset, websocket, tls_insecure, lan_only, sort_order, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?)`,
+		id, in.Name, in.Host, string(extraJSON), in.Target, mode, boolToInt(enabled), preset,
+		boolToInt(in.Websocket), boolToInt(in.TLSInsecureSkipVerify), boolToInt(in.LanOnly), now.Unix())
 	if err != nil {
 		return ProxyRule{}, err
 	}
@@ -98,6 +108,9 @@ func (s *Store) UpdateProxy(id string, patch ProxyRulePatch, now time.Time) (Pro
 	}
 	if patch.Host != nil {
 		cur.Host = strings.TrimSpace(strings.ToLower(*patch.Host))
+	}
+	if patch.ExtraHosts != nil {
+		cur.ExtraHosts = filterExtraHosts(cur.Host, *patch.ExtraHosts)
 	}
 	if patch.Target != nil {
 		cur.Target = strings.TrimSpace(*patch.Target)
@@ -117,12 +130,19 @@ func (s *Store) UpdateProxy(id string, patch ProxyRulePatch, now time.Time) (Pro
 	if patch.TLSInsecureSkipVerify != nil {
 		cur.TLSInsecureSkipVerify = *patch.TLSInsecureSkipVerify
 	}
+	if patch.LanOnly != nil {
+		cur.LanOnly = *patch.LanOnly
+	}
+	if cur.Name == "" || cur.Host == "" || cur.Target == "" {
+		return ProxyRule{}, errors.New("name, host and target cannot be empty")
+	}
+	extraJSON, _ := json.Marshal(filterExtraHosts(cur.Host, cur.ExtraHosts))
 	_, err = s.db.Exec(`
 		UPDATE proxy_rules
-		SET name = ?, host = ?, target = ?, mode = ?, enabled = ?, preset = ?, websocket = ?, tls_insecure = ?
+		SET name = ?, host = ?, extra_hosts_json = ?, target = ?, mode = ?, enabled = ?, preset = ?, websocket = ?, tls_insecure = ?, lan_only = ?
 		WHERE id = ?`,
-		cur.Name, cur.Host, cur.Target, cur.Mode, boolToInt(cur.Enabled), cur.Preset,
-		boolToInt(cur.Websocket), boolToInt(cur.TLSInsecureSkipVerify), id)
+		cur.Name, cur.Host, string(extraJSON), cur.Target, cur.Mode, boolToInt(cur.Enabled), cur.Preset,
+		boolToInt(cur.Websocket), boolToInt(cur.TLSInsecureSkipVerify), boolToInt(cur.LanOnly), id)
 	if err != nil {
 		return ProxyRule{}, err
 	}
@@ -181,15 +201,16 @@ func (s *Store) DeleteProxy(id string) error {
 
 // RestoreProxyRow re-inserts or overwrites a proxy rule verbatim (used for compensating rollback).
 func (s *Store) RestoreProxyRow(r ProxyRule) error {
+	extraJSON, _ := json.Marshal(filterExtraHosts(r.Host, r.ExtraHosts))
 	_, err := s.db.Exec(`
-		INSERT INTO proxy_rules (id, name, host, target, mode, enabled, temp_until, preset, websocket, tls_insecure, sort_order, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+		INSERT INTO proxy_rules (id, name, host, extra_hosts_json, target, mode, enabled, temp_until, preset, websocket, tls_insecure, lan_only, sort_order, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
 		ON CONFLICT(id) DO UPDATE SET
-			name=excluded.name, host=excluded.host, target=excluded.target, mode=excluded.mode,
+			name=excluded.name, host=excluded.host, extra_hosts_json=excluded.extra_hosts_json, target=excluded.target, mode=excluded.mode,
 			enabled=excluded.enabled, temp_until=excluded.temp_until, preset=excluded.preset,
-			websocket=excluded.websocket, tls_insecure=excluded.tls_insecure`,
-		r.ID, r.Name, r.Host, r.Target, r.Mode, boolToInt(r.Enabled), r.TempUntil,
-		r.Preset, boolToInt(r.Websocket), boolToInt(r.TLSInsecureSkipVerify), time.Now().Unix())
+			websocket=excluded.websocket, tls_insecure=excluded.tls_insecure, lan_only=excluded.lan_only`,
+		r.ID, r.Name, r.Host, string(extraJSON), r.Target, r.Mode, boolToInt(r.Enabled), r.TempUntil,
+		r.Preset, boolToInt(r.Websocket), boolToInt(r.TLSInsecureSkipVerify), boolToInt(r.LanOnly), time.Now().Unix())
 	return err
 }
 
@@ -209,4 +230,16 @@ func (s *Store) ListExpiredTempProxyNames(now time.Time) ([]string, error) {
 		expired = append(expired, name)
 	}
 	return expired, rows.Err()
+}
+
+func filterExtraHosts(primary string, extras []string) []string {
+	primary = strings.TrimSpace(strings.ToLower(primary))
+	cleaned := cleanStringList(extras, true)
+	out := make([]string, 0, len(cleaned))
+	for _, h := range cleaned {
+		if h != primary {
+			out = append(out, h)
+		}
+	}
+	return out
 }

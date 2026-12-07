@@ -17,6 +17,7 @@ export type ConfigPreview = components['schemas']['ConfigPreviewResponse']
 export type ActionResult = components['schemas']['ActionResult']
 export type BackupSnapshot = components['schemas']['BackupSnapshot']
 export type TunnelRuleInput = components['schemas']['TunnelRuleInput']
+export type TunnelRulePatch = components['schemas']['TunnelRulePatch']
 export type LuckyImportRequest = components['schemas']['LuckyImportRequest']
 export type LuckyImportPreview = components['schemas']['LuckyImportPreview']
 export type LuckyImportResult = components['schemas']['LuckyImportResult']
@@ -86,12 +87,19 @@ export async function createTunnel(body: TunnelRuleInput): Promise<TunnelRule> {
   return data
 }
 
-export async function updateTunnel(id: string, enabled: boolean): Promise<TunnelRule> {
+function errMsg(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object' && 'error' in error && typeof (error as { error: unknown }).error === 'string') {
+    return (error as { error: string }).error
+  }
+  return fallback
+}
+
+export async function updateTunnel(id: string, body: TunnelRulePatch): Promise<TunnelRule> {
   const { data, error } = await apiClient.PATCH('/tunnels/{id}', {
     params: { path: { id } },
-    body: { enabled }
+    body
   })
-  if (error || !data) throw new Error('更新打洞通道失败')
+  if (error || !data) throw new Error(errMsg(error, '更新打洞通道失败'))
   return data
 }
 
@@ -146,7 +154,25 @@ export async function getSettings(): Promise<SettingsPayload> {
 
 export async function saveSettings(body: SettingsPayload): Promise<SettingsPayload> {
   const { data, error } = await apiClient.PUT('/settings', { body })
-  if (error || !data) throw new Error('保存系统设置失败')
+  if (error || !data) throw new Error(errMsg(error, '保存系统设置失败'))
+  return data
+}
+
+export async function testCloudflare(): Promise<ActionResult> {
+  const { data, error } = await apiClient.POST('/settings/test-cloudflare')
+  if (error || !data) throw new Error(errMsg(error, 'Cloudflare 连通性测试失败'))
+  return data
+}
+
+export async function testTelegram(): Promise<ActionResult> {
+  const { data, error } = await apiClient.POST('/settings/test-telegram')
+  if (error || !data) throw new Error(errMsg(error, 'Telegram 测试消息发送失败'))
+  return data
+}
+
+export async function clearDemoRules(): Promise<ActionResult> {
+  const { data, error } = await apiClient.POST('/system/clear-demo')
+  if (error || !data) throw new Error(errMsg(error, '清空规则失败'))
   return data
 }
 

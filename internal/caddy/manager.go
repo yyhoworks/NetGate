@@ -39,6 +39,18 @@ func (m *Manager) SetZone(zoneName string) {
 	m.opts = DefaultRenderOptions(zoneName)
 }
 
+func (m *Manager) UpdateOptions(opts RenderOptions) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(opts.WildcardHosts) > 0 {
+		m.opts.WildcardHosts = opts.WildcardHosts
+	}
+	if len(opts.Ports) > 0 {
+		m.opts.Ports = opts.Ports
+	}
+	m.opts.AcmeEmail = strings.TrimSpace(opts.AcmeEmail)
+}
+
 func (m *Manager) Preview(proxies []store.ProxyRule, now time.Time) (string, int, error) {
 	m.mu.Lock()
 	opts := m.opts

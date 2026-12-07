@@ -21,6 +21,7 @@ const proxies = ref<ProxyRule[]>([])
 const filter = ref<ProxyFilter>('all')
 const query = ref('')
 const drawerOpen = ref(false)
+const editingRule = ref<ProxyRule | null>(null)
 const caddyPreview = ref<CaddyPreview | null>(null)
 
 const counts = computed(() => ({
@@ -40,14 +41,50 @@ async function load() {
   }
 }
 
-async function onCreate(payload: DrawerProxySubmit) {
+function openCreate() {
+  editingRule.value = null
+  drawerOpen.value = true
+}
+
+function openEdit(rule: ProxyRule) {
+  editingRule.value = rule
+  drawerOpen.value = true
+}
+
+async function onSubmitDrawer(payload: DrawerProxySubmit) {
   try {
-    await createProxy(payload)
+    if (payload.id) {
+      await updateProxy(payload.id, {
+        name: payload.name,
+        host: payload.host,
+        extraHosts: payload.extraHosts,
+        target: payload.target,
+        mode: payload.mode,
+        preset: payload.preset,
+        websocket: payload.websocket,
+        tlsInsecureSkipVerify: payload.tlsInsecureSkipVerify,
+        lanOnly: payload.lanOnly
+      })
+      showToast(`已更新 ${payload.name} 并重新校验 Caddyfile`)
+    } else {
+      await createProxy({
+        name: payload.name,
+        host: payload.host,
+        extraHosts: payload.extraHosts,
+        target: payload.target,
+        mode: payload.mode,
+        preset: payload.preset,
+        websocket: payload.websocket,
+        tlsInsecureSkipVerify: payload.tlsInsecureSkipVerify,
+        lanOnly: payload.lanOnly
+      })
+      showToast(`已新增 ${payload.name} 并生成 Caddyfile`)
+    }
     drawerOpen.value = false
+    editingRule.value = null
     await load()
-    showToast(`已新增 ${payload.name} 并生成 Caddyfile`)
   } catch (err) {
-    showToast(err instanceof Error ? err.message : '新增失败')
+    showToast(err instanceof Error ? err.message : '保存失败')
   }
 }
 
@@ -55,7 +92,7 @@ async function onToggle(rule: ProxyRule) {
   try {
     await updateProxy(rule.id, { enabled: !rule.enabled })
     await load()
-    showToast(`${rule.name} 已${rule.enabled ? '停用' : '启用'}并重载 Caddy`)
+    showToast(`${rule.name} 已${rule.enabled ? '停用' : '启用'}并同步 Caddyfile`)
   } catch (err) {
     showToast(err instanceof Error ? err.message : '切换失败')
   }
@@ -117,7 +154,7 @@ onBeforeUnmount(() => {
       <div class="sp" />
       <input v-model="query" class="inp sm search-box" placeholder="筛选服务名或域名..." />
       <button type="button" class="btn sm subtle" @click="openCaddyPreview">查看 Caddyfile</button>
-      <button type="button" class="btn sm pri" @click="drawerOpen = true">+ 新增反代</button>
+      <button type="button" class="btn sm pri" @click="openCreate">+ 新增反代</button>
     </div>
 
     <div class="tbl-wrap">
@@ -126,8 +163,8 @@ onBeforeUnmount(() => {
           <tr>
             <th>服务 / 域名</th>
             <th>后端目标</th>
-            <th>状态 / 预设</th>
-            <th>快捷操作</th>
+            <th>状态 / 属性</th>
+            <th>操作</th>
             <th class="num">开关</th>
           </tr>
         </thead>
@@ -139,7 +176,12 @@ onBeforeUnmount(() => {
           >
             <td>
               <div class="rule-title strong-txt">{{ p.name }}</div>
-              <div class="mono faint sub-host">{{ p.host }}</div>
+              <div class="mono faint sub-host">
+                {{ p.host }}
+                <span v-if="p.extraHosts && p.extraHosts.length > 0">
+                  +{{ p.extraHosts.length }} ({{ p.extraHosts.join(', ') }})
+                </span>
+              </div>
             </td>
             <td class="mono">{{ p.target }}</td>
             <td>
@@ -148,10 +190,12 @@ onBeforeUnmount(() => {
               </span>
               <span v-else-if="p.enabled" class="tag ok pill">运行中</span>
               <span v-else class="tag pill">已停用</span>
+              <span v-if="p.lanOnly" class="tag warn preset-gap">仅内网</span>
               <span class="tag preset-gap">{{ p.preset }}</span>
             </td>
             <td>
               <div class="act-row">
+                <button type="button" class="btn sm ghost" @click="openEdit(p)">编辑</button>
                 <button
                   v-if="p.mode === 'admin'"
                   type="button"
@@ -181,11 +225,17 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="card-foot">
-      <span>已停用行遵循「可读停用规则」：不降透明度，以删除线 + 明确标签保证暗色对比度</span>
+      <span>支持多域名绑定、LAN Only 403 访问限制与带路径后端重写</span>
       <span class="mono">data/gen/Caddyfile 原子渲染</span>
     </div>
 
-    <ProxyDrawer :open="drawerOpen" :presets="SERVICE_PRESETS" @close="drawerOpen = false" @submit="onCreate" />
+    <ProxyDrawer
+      :open="drawerOpen"
+      :presets="SERVICE_PRESETS"
+      :editing="editingRule"
+      @close="drawerOpen = false"
+      @submit="onSubmitDrawer"
+    />
 
     <div v-if="caddyPreview" class="preview-backdrop" @click.self="caddyPreview = null">
       <div class="preview-modal" role="dialog" aria-modal="true">
@@ -218,6 +268,7 @@ onBeforeUnmount(() => {
 }
 .sub-host {
   font-size: 11.5px;
+  word-break: break-all;
 }
 .preset-gap {
   margin-left: 6px;

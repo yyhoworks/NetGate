@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/yyhoworks/netgate/internal/caddy"
+	"github.com/yyhoworks/netgate/internal/ddns"
 	"github.com/yyhoworks/netgate/internal/pipeline"
 	"github.com/yyhoworks/netgate/internal/store"
 )
@@ -35,23 +37,25 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var body struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
+	var patch store.TunnelRulePatch
+	if err := decodeJSON(r, &patch); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
-	updated, err := s.store.SetTunnelEnabled(id, body.Enabled)
+	updated, err := s.store.UpdateTunnel(id, patch)
 	if err != nil {
 		mapStoreErr(w, err)
 		return
 	}
-	stateText := "停用"
-	if updated.Enabled {
-		stateText = "启用"
+	stateText := "已更新"
+	if patch.Enabled != nil && patch.Name == nil && patch.ForwardTarget == nil && patch.StunServer == nil && patch.DnsARecords == nil && patch.DnsTxtRecords == nil {
+		if updated.Enabled {
+			stateText = "已启用"
+		} else {
+			stateText = "已停用"
+		}
 	}
-	_ = s.store.AppendLog("STUN", "info", fmt.Sprintf("通道 %s 已%s（请在宿主机 OpenRC 启停对应 Natter 实例）", updated.Name, stateText), 8, s.now())
+	_ = s.store.AppendLog("STUN", "info", fmt.Sprintf("通道 %s %s（%s :%d -> %s）", updated.Name, stateText, updated.Protocol, updated.LanPort, updated.ForwardTarget), 8, s.now())
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -236,10 +240,14 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Hot-apply zone, interface, and Cloudflare token immediately without restart
+	// Hot-apply zone, cert domains, listen ports, DDNS config, and Cloudflare token immediately without restart
 	s.zoneName = saved.ZoneName
 	if s.caddy != nil {
-		s.caddy.SetZone(saved.ZoneName)
+		s.caddy.UpdateOptions(caddy.RenderOptions{
+			AcmeEmail:     saved.AcmeEmail,
+			WildcardHosts: saved.CertDomains,
+			Ports:         saved.ListenPorts,
+		})
 		if proxies, err := s.store.ListProxies(s.now()); err == nil {
 			if _, err := s.caddy.Apply(proxies, s.now()); err != nil {
 				writeErr(w, http.StatusInternalServerError, "设置已保存，但重新渲染/校验 Caddyfile 失败: "+err.Error())
@@ -260,7 +268,20 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		s.cf.SetToken(cfTok)
 	}
 	if s.ddns != nil {
-		s.ddns.UpdateConfig(saved.NetInterface, []string{"*." + saved.ZoneName, "*.ipv6." + saved.ZoneName}, cfTok)
+		s.ddns.SetFullConfig(ddns.Config{
+			NetInterface: saved.NetInterface,
+			CFToken:      cfTok,
+			TTL:          saved.DdnsTtl,
+			IPv6Enabled:  saved.DdnsIpv6Enabled,
+			IPv6GetType:  saved.DdnsIpv6GetType,
+			IPv6URL:      saved.DdnsIpv6Url,
+			IPv6Reg:      saved.DdnsIpv6Reg,
+			IPv6Domains:  saved.DdnsIpv6Domains,
+			IPv4Enabled:  saved.DdnsIpv4Enabled,
+			IPv4GetType:  saved.DdnsIpv4GetType,
+			IPv4URL:      saved.DdnsIpv4Url,
+			IPv4Domains:  saved.DdnsIpv4Domains,
+		})
 		if err := s.ddns.Apply(); err != nil {
 			writeErr(w, http.StatusInternalServerError, "设置已保存，但写入 ddns-go.yaml 失败: "+err.Error())
 			return

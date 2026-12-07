@@ -207,6 +207,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/import/lucky/apply", s.handleLuckyApply)
 	s.mux.HandleFunc("GET /api/v1/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/v1/settings", s.handlePutSettings)
+	s.mux.HandleFunc("POST /api/v1/settings/test-cloudflare", s.handleTestCloudflare)
+	s.mux.HandleFunc("POST /api/v1/settings/test-telegram", s.handleTestTelegram)
+	s.mux.HandleFunc("POST /api/v1/system/clear-demo", s.handleClearDemo)
 
 	if s.static != nil {
 		s.mux.Handle("/", http.FileServer(http.FS(s.static)))

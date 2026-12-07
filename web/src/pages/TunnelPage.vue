@@ -18,6 +18,7 @@ const { showToast } = useToast()
 const tunnels = ref<TunnelRule[]>([])
 const proxies = ref<ProxyRule[]>([])
 const drawerOpen = ref(false)
+const editingTunnel = ref<TunnelRule | null>(null)
 const exportOpen = ref(false)
 const exportTitle = ref('')
 const exportSnippet = ref('')
@@ -36,6 +37,16 @@ async function load() {
   }
 }
 
+function openCreate() {
+  editingTunnel.value = null
+  drawerOpen.value = true
+}
+
+function openEdit(rule: TunnelRule) {
+  editingTunnel.value = rule
+  drawerOpen.value = true
+}
+
 function openExport(rule: TunnelRule) {
   const kind = rule.id === 'wg' ? 'wg' : rule.id === 'ss' ? 'ss' : 'web'
   if (kind === 'web' && !primaryWebHost.value) {
@@ -52,20 +63,50 @@ function openExport(rule: TunnelRule) {
   exportOpen.value = true
 }
 
-async function onCreate(payload: DrawerTunnelSubmit) {
+async function onSubmitDrawer(payload: DrawerTunnelSubmit) {
   try {
-    await createTunnel(payload)
+    if (payload.id) {
+      await updateTunnel(payload.id, {
+        name: payload.name,
+        protocol: payload.protocol,
+        lanPort: payload.lanPort,
+        forwardTarget: payload.forwardTarget,
+        enabled: payload.enabled,
+        stunServer: payload.stunServer,
+        dnsARecords: payload.dnsARecords,
+        dnsTxtRecords: payload.dnsTxtRecords,
+        webhookEnabled: payload.webhookEnabled,
+        telegramEnabled: payload.telegramEnabled,
+        notifyTemplate: payload.notifyTemplate
+      })
+      showToast(`已更新打洞通道 ${payload.name}`)
+    } else {
+      await createTunnel({
+        name: payload.name,
+        protocol: payload.protocol,
+        lanPort: payload.lanPort,
+        forwardTarget: payload.forwardTarget,
+        enabled: payload.enabled,
+        stunServer: payload.stunServer,
+        dnsARecords: payload.dnsARecords,
+        dnsTxtRecords: payload.dnsTxtRecords,
+        webhookEnabled: payload.webhookEnabled,
+        telegramEnabled: payload.telegramEnabled,
+        notifyTemplate: payload.notifyTemplate
+      })
+      showToast(`已新增打洞通道 ${payload.name}`)
+    }
     drawerOpen.value = false
+    editingTunnel.value = null
     await load()
-    showToast(`已新增打洞通道 ${payload.name}`)
   } catch (err) {
-    showToast(err instanceof Error ? err.message : '新增通道失败')
+    showToast(err instanceof Error ? err.message : '保存通道失败')
   }
 }
 
 async function onToggle(rule: TunnelRule) {
   try {
-    await updateTunnel(rule.id, !rule.enabled)
+    await updateTunnel(rule.id, { enabled: !rule.enabled })
     await load()
     showToast(`${rule.name} 已${rule.enabled ? '停用' : '启用'}`)
   } catch (err) {
@@ -99,18 +140,18 @@ onMounted(load)
       <h2>STUN 打洞与爱快静态内核 DNAT</h2>
       <div class="sp" />
       <span class="tag ok pill">Natter 仅保活 · 零用户态折返</span>
-      <button type="button" class="btn sm pri" @click="drawerOpen = true">+ 新增通道</button>
+      <button type="button" class="btn sm pri" @click="openCreate">+ 新增通道</button>
     </div>
 
     <div class="tbl-wrap">
       <table class="tbl">
         <thead>
           <tr>
-            <th>通道名称</th>
+            <th>通道 / STUN 服务器</th>
             <th>协议 / 固定内网口</th>
             <th>公网打洞地址</th>
-            <th>爱快静态 DNAT 直通目标</th>
-            <th>联动目标</th>
+            <th>爱快 DNAT 目标</th>
+            <th>DNS / 联动</th>
             <th class="num">操作 / 开关</th>
           </tr>
         </thead>
@@ -119,22 +160,29 @@ onMounted(load)
             <td>
               <strong class="rule-title">{{ t.name }}</strong>
               <span v-if="!t.enabled" class="tag pill off-gap">已停用</span>
+              <div class="mono faint sub-txt">{{ t.stunServer }}</div>
             </td>
             <td class="mono tnum">{{ t.protocol }} :{{ t.lanPort }}</td>
-            <td class="mono tnum">{{ t.enabled && t.publicIp ? `${t.publicIp}:${t.publicPort}` : '未启用' }}</td>
+            <td class="mono tnum">{{ t.enabled && t.publicIp ? `${t.publicIp}:${t.publicPort}` : '等待上报' }}</td>
             <td class="mono tnum">{{ t.forwardTarget }}</td>
             <td>
-              <span v-for="s in t.syncTargets" :key="s" class="tag sync-gap">{{ s }}</span>
+              <div class="tag-list">
+                <span v-for="s in t.syncTargets" :key="s" class="tag">{{ s }}</span>
+              </div>
+              <div v-if="t.dnsARecords.length || t.dnsTxtRecords.length" class="mono faint sub-txt">
+                {{ [...t.dnsARecords.map((h) => `A:${h}`), ...t.dnsTxtRecords.map((h) => `TXT:${h}`)].join(' · ') }}
+              </div>
             </td>
             <td class="num">
               <div class="row-acts">
+                <button type="button" class="btn sm ghost" @click="openEdit(t)">编辑</button>
                 <button
                   v-if="t.enabled && t.publicIp && t.publicPort > 0"
                   type="button"
-                  class="btn sm ghost"
+                  class="btn sm subtle"
                   @click="openExport(t)"
                 >
-                  导出连接
+                  导出
                 </button>
                 <button type="button" class="btn sm subtle" @click="onDelete(t)">删除</button>
                 <button
@@ -153,7 +201,12 @@ onMounted(load)
       </table>
     </div>
 
-    <TunnelDrawer :open="drawerOpen" @close="drawerOpen = false" @submit="onCreate" />
+    <TunnelDrawer
+      :open="drawerOpen"
+      :editing="editingTunnel"
+      @close="drawerOpen = false"
+      @submit="onSubmitDrawer"
+    />
     <ClientExportModal
       :open="exportOpen"
       :title="exportTitle"
@@ -168,13 +221,20 @@ onMounted(load)
 .off-gap {
   margin-left: 6px;
 }
-.sync-gap {
-  margin-right: 4px;
+.sub-txt {
+  font-size: 11.5px;
+  margin-top: 2px;
+  word-break: break-all;
+}
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .row-acts {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
 }
 </style>

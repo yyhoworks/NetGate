@@ -94,6 +94,13 @@ func (c *Client) UpsertRecord(ctx context.Context, zoneName string, rec Record) 
 	return true, nil
 }
 
+func (c *Client) VerifyZone(ctx context.Context, zoneName string) (string, error) {
+	if !c.Configured() {
+		return "", errors.New("cloudflare api token not configured")
+	}
+	return c.findZoneID(ctx, zoneName)
+}
+
 func (c *Client) CheckRecordMatches(ctx context.Context, zoneName, recType, name, expected string) (bool, error) {
 	if !c.Configured() {
 		return false, errors.New("cloudflare api token not configured")

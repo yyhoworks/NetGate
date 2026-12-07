@@ -92,8 +92,9 @@ func (p *Processor) HandleTunnelHook(ctx context.Context, in HookInput) (HookRes
 	cfFailed := false
 
 	// 1. Cloudflare A / TXT upsert BEFORE persisting dedup marker so failures are retried cleanly
-	if p.cf != nil && p.cf.Configured() {
-		for _, rec := range p.recordsForTunnel(targetTunnel) {
+	records := p.recordsForTunnel(targetTunnel)
+	if p.cf != nil && p.cf.Configured() && len(records) > 0 {
+		for _, rec := range records {
 			if _, err := p.cf.UpsertRecord(ctx, p.zoneName, rec); err != nil {
 				cfFailed = true
 				actions = append(actions, fmt.Sprintf("cf:%s:error", rec.Type))
@@ -121,8 +122,9 @@ func (p *Processor) HandleTunnelHook(ctx context.Context, in HookInput) (HookRes
 		return HookResult{}, err
 	}
 
-	// 3. Jump-host Webhook for web tunnel
-	if cur.ID == "web" && strings.TrimSpace(settings.WebhookURL) != "" && !strings.Contains(settings.WebhookURL, "example.test") {
+	// 3. Jump-host Webhook when enabled on tunnel (or legacy web tunnel)
+	wantWebhook := cur.WebhookEnabled || (cur.ID == "web" && len(cur.DnsARecords) == 0 && len(cur.DnsTxtRecords) == 0)
+	if wantWebhook && strings.TrimSpace(settings.WebhookURL) != "" && !strings.Contains(settings.WebhookURL, "example.test") {
 		err := notify.SendWebhook(ctx, settings.WebhookURL, notify.WebhookEvent{
 			TunnelID:   cur.ID,
 			Protocol:   cur.Protocol,
@@ -135,18 +137,18 @@ func (p *Processor) HandleTunnelHook(ctx context.Context, in HookInput) (HookRes
 		} else {
 			actions = append(actions, "webhook:ok")
 		}
-	} else if cur.ID == "web" {
+	} else if wantWebhook {
 		actions = append(actions, "webhook:skipped")
 	}
 
-	// 4. Telegram notification (only when TG env creds present)
+	// 4. Telegram notification when enabled on tunnel and credentials exist
 	tgToken := os.Getenv("TG_BOT_TOKEN")
 	tgChat := strings.TrimSpace(settings.TelegramChatID)
 	if tgChat == "" {
 		tgChat = os.Getenv("TG_CHAT_ID")
 	}
-	if tgToken != "" && tgChat != "" {
-		msg := fmt.Sprintf("[NetGate] %s 公网端口变更 -> %s (%s)", cur.Name, addr, cur.Protocol)
+	if cur.TelegramEnabled && tgToken != "" && tgChat != "" {
+		msg := buildNotifyMessage(cur, ip, in.PublicPort)
 		err := notify.SendTelegram(ctx, notify.TelegramConfig{
 			BotToken: tgToken,
 			ChatID:   tgChat,
@@ -172,12 +174,34 @@ func (p *Processor) HandleTunnelHook(ctx context.Context, in HookInput) (HookRes
 	return HookResult{Changed: true, TunnelID: cur.ID, PublicAddr: addr, Actions: actions}, nil
 }
 
+func buildNotifyMessage(t store.TunnelRule, ip string, port int) string {
+	addr := fmt.Sprintf("%s:%d", ip, port)
+	if tpl := strings.TrimSpace(t.NotifyTemplate); tpl != "" {
+		tpl = strings.ReplaceAll(tpl, "#{ipAddr}", addr)
+		tpl = strings.ReplaceAll(tpl, "#{ip}", ip)
+		tpl = strings.ReplaceAll(tpl, "#{port}", fmt.Sprintf("%d", port))
+		return tpl
+	}
+	return fmt.Sprintf("[NetGate] %s 公网端口变更 -> %s (%s)", t.Name, addr, t.Protocol)
+}
+
 func (p *Processor) recordsForTunnel(t store.TunnelRule) []cloudflare.Record {
 	addr := fmt.Sprintf("%s:%d", t.PublicIP, t.PublicPort)
+	if len(t.DnsARecords) > 0 || len(t.DnsTxtRecords) > 0 {
+		out := make([]cloudflare.Record, 0, len(t.DnsARecords)+len(t.DnsTxtRecords))
+		for _, host := range t.DnsARecords {
+			out = append(out, cloudflare.Record{Type: "A", Name: host, Content: t.PublicIP})
+		}
+		for _, host := range t.DnsTxtRecords {
+			out = append(out, cloudflare.Record{Type: "TXT", Name: host, Content: addr})
+		}
+		return out
+	}
 	switch t.ID {
 	case "web":
 		return []cloudflare.Record{
 			{Type: "A", Name: "*." + p.zoneName, Content: t.PublicIP},
+			{Type: "A", Name: "*.ipv4." + p.zoneName, Content: t.PublicIP},
 			{Type: "TXT", Name: "*.ipv4." + p.zoneName, Content: addr},
 		}
 	case "ss":

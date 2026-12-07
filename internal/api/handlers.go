@@ -33,44 +33,91 @@ func (s *Server) buildEngines(ctx context.Context) []store.EngineStatus {
 }
 
 func (s *Server) buildCertStatus() store.CertStatus {
-	return caddy.InspectCertStatus(s.caddyDataDir, s.now())
+	st := caddy.InspectCertStatus(s.caddyDataDir, s.now())
+	if st.Source == "demo" {
+		if cfg, err := s.store.GetSettings(); err == nil && len(cfg.CertDomains) > 0 {
+			st.PrimaryDomain = cfg.CertDomains[0]
+			st.SanCount = len(cfg.CertDomains)
+		}
+	}
+	return st
 }
 
 func (s *Server) resolveLocalIPv6() string {
-	if ip := ddns.DetectLocalGlobalIPv6("eth0"); ip != "" {
+	iface := "eth0"
+	if cfg, err := s.store.GetSettings(); err == nil && cfg.NetInterface != "" {
+		iface = cfg.NetInterface
+	}
+	if ip := ddns.DetectLocalGlobalIPv6(iface); ip != "" {
 		return ip
 	}
 	return "2001:db8:cafe:1::be24:11ff:fe7f:db20"
 }
 
 func (s *Server) buildDdnsRecords(tunnels []store.TunnelRule) []store.DdnsRecord {
-	webIP, webPort := "198.51.100.42", 38264
-	ssIP, ssPort := "198.51.100.42", 38262
-	wgIP, wgPort := "198.51.100.42", 37959
-	for _, t := range tunnels {
-		if !t.Enabled || t.PublicIP == "" {
-			continue
-		}
-		switch t.ID {
-		case "web":
-			webIP, webPort = t.PublicIP, t.PublicPort
-		case "ss":
-			ssIP, ssPort = t.PublicIP, t.PublicPort
-		case "wg":
-			wgIP, wgPort = t.PublicIP, t.PublicPort
-		}
+	cfg, _ := s.store.GetSettings()
+	z := cfg.ZoneName
+	if z == "" {
+		z = s.zoneName
 	}
-	z := s.zoneName
 	v6 := s.resolveLocalIPv6()
-	return []store.DdnsRecord{
-		{RecordType: "AAAA", Host: "*." + z, Value: v6, Source: "ddns-go", InSync: true},
-		{RecordType: "AAAA", Host: "*.ipv6." + z, Value: v6, Source: "ddns-go", InSync: true},
-		{RecordType: "A", Host: "*." + z, Value: webIP, Source: "natter", InSync: true},
-		{RecordType: "TXT", Host: "*.ipv4." + z, Value: fmt.Sprintf("%s:%d", webIP, webPort), Source: "natter", InSync: true},
-		{RecordType: "TXT", Host: "ss-gohome." + z, Value: fmt.Sprintf("%s:%d", ssIP, ssPort), Source: "natter", InSync: true},
-		{RecordType: "TXT", Host: "wg-gohome." + z, Value: fmt.Sprintf("%s:%d", wgIP, wgPort), Source: "natter", InSync: true},
-		{RecordType: "A", Host: "home." + z, Value: webIP, Source: "natter", InSync: true},
+	out := make([]store.DdnsRecord, 0, 8)
+	if cfg.DdnsIpv6Enabled {
+		for _, host := range cfg.DdnsIpv6Domains {
+			out = append(out, store.DdnsRecord{RecordType: "AAAA", Host: host, Value: v6, Source: "ddns-go", InSync: true})
+		}
 	}
+	if cfg.DdnsIpv4Enabled {
+		for _, host := range cfg.DdnsIpv4Domains {
+			out = append(out, store.DdnsRecord{RecordType: "A", Host: host, Value: "自动公网 IPv4", Source: "ddns-go", InSync: true})
+		}
+	}
+
+	hasCustomTunnelDNS := false
+	for _, t := range tunnels {
+		if len(t.DnsARecords) > 0 || len(t.DnsTxtRecords) > 0 {
+			hasCustomTunnelDNS = true
+			ipVal := t.PublicIP
+			if ipVal == "" {
+				ipVal = "等待打洞上报"
+			}
+			addrVal := "等待打洞上报"
+			if t.PublicIP != "" && t.PublicPort > 0 {
+				addrVal = fmt.Sprintf("%s:%d", t.PublicIP, t.PublicPort)
+			}
+			for _, host := range t.DnsARecords {
+				out = append(out, store.DdnsRecord{RecordType: "A", Host: host, Value: ipVal, Source: "natter", InSync: t.PublicIP != ""})
+			}
+			for _, host := range t.DnsTxtRecords {
+				out = append(out, store.DdnsRecord{RecordType: "TXT", Host: host, Value: addrVal, Source: "natter", InSync: t.PublicIP != "" && t.PublicPort > 0})
+			}
+		}
+	}
+	if !hasCustomTunnelDNS && len(tunnels) > 0 {
+		webIP, webPort := "198.51.100.42", 38264
+		ssIP, ssPort := "198.51.100.42", 38262
+		wgIP, wgPort := "198.51.100.42", 37959
+		for _, t := range tunnels {
+			if !t.Enabled || t.PublicIP == "" {
+				continue
+			}
+			switch t.ID {
+			case "web":
+				webIP, webPort = t.PublicIP, t.PublicPort
+			case "ss":
+				ssIP, ssPort = t.PublicIP, t.PublicPort
+			case "wg":
+				wgIP, wgPort = t.PublicIP, t.PublicPort
+			}
+		}
+		out = append(out,
+			store.DdnsRecord{RecordType: "A", Host: "*." + z, Value: webIP, Source: "natter", InSync: true},
+			store.DdnsRecord{RecordType: "TXT", Host: "*.ipv4." + z, Value: fmt.Sprintf("%s:%d", webIP, webPort), Source: "natter", InSync: true},
+			store.DdnsRecord{RecordType: "TXT", Host: "ss-gohome." + z, Value: fmt.Sprintf("%s:%d", ssIP, ssPort), Source: "natter", InSync: true},
+			store.DdnsRecord{RecordType: "TXT", Host: "wg-gohome." + z, Value: fmt.Sprintf("%s:%d", wgIP, wgPort), Source: "natter", InSync: true},
+		)
+	}
+	return out
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {

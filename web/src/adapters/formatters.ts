@@ -1,6 +1,7 @@
 export interface ProxyLike {
   name: string
   host: string
+  extraHosts?: string[]
   enabled: boolean
   tempRemainingSec: number
 }
@@ -33,7 +34,10 @@ export function filterProxies<T extends ProxyLike>(
     if (filter === 'on' && !p.enabled) return false
     if (filter === 'temp' && p.tempRemainingSec <= 0) return false
     if (filter === 'off' && (p.enabled || p.tempRemainingSec > 0)) return false
-    if (q && !(p.name.toLowerCase().includes(q) || p.host.toLowerCase().includes(q))) return false
+    if (q) {
+      const hitExtra = (p.extraHosts ?? []).some((h) => h.toLowerCase().includes(q))
+      if (!(p.name.toLowerCase().includes(q) || p.host.toLowerCase().includes(q) || hitExtra)) return false
+    }
     return true
   })
 }

@@ -24,19 +24,39 @@ func SendWebhook(ctx context.Context, endpoint string, ev WebhookEvent) error {
 	if endpoint == "" {
 		return nil
 	}
-	u, err := url.Parse(endpoint)
+
+	isTemplate := strings.Contains(endpoint, "#{ip}") || strings.Contains(endpoint, "#{port}") || strings.Contains(endpoint, "#{ipAddr}")
+	targetURL := endpoint
+	if isTemplate {
+		addr := fmt.Sprintf("%s:%d", ev.PublicIP, ev.PublicPort)
+		targetURL = strings.ReplaceAll(targetURL, "#{ipAddr}", url.QueryEscape(addr))
+		targetURL = strings.ReplaceAll(targetURL, "#{ip}", url.QueryEscape(ev.PublicIP))
+		targetURL = strings.ReplaceAll(targetURL, "#{port}", fmt.Sprintf("%d", ev.PublicPort))
+	}
+
+	u, err := url.Parse(targetURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return fmt.Errorf("invalid webhook url scheme or host")
 	}
-	b, err := json.Marshal(ev)
-	if err != nil {
-		return err
+
+	var req *http.Request
+	if isTemplate {
+		req, err = http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+		if err != nil {
+			return err
+		}
+	} else {
+		b, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		req, err = http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(b))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
+
 	cli := &http.Client{
 		Timeout: 8 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {

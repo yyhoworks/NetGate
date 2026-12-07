@@ -7,36 +7,68 @@ import (
 	"strings"
 )
 
-func (s *Store) GetTunnel(id string) (TunnelRule, error) {
+const tunnelCols = `id, name, protocol, lan_port, public_ip, public_port, forward_target, enabled, sync_targets_json, stun_server, dns_a_json, dns_txt_json, webhook_enabled, telegram_enabled, notify_template`
+
+func scanTunnel(scan func(dest ...any) error) (TunnelRule, error) {
 	var t TunnelRule
-	var en int
-	var syncJSON string
-	err := s.db.QueryRow(`
-		SELECT id, name, protocol, lan_port, public_ip, public_port, forward_target, enabled, sync_targets_json
-		FROM tunnel_rules WHERE id = ?`, id).
-		Scan(&t.ID, &t.Name, &t.Protocol, &t.LanPort, &t.PublicIP, &t.PublicPort, &t.ForwardTarget, &en, &syncJSON)
-	if errors.Is(err, sql.ErrNoRows) {
-		return TunnelRule{}, ErrNotFound
-	}
+	var en, wh, tg int
+	var syncJSON, dnsAJSON, dnsTxtJSON string
+	err := scan(
+		&t.ID, &t.Name, &t.Protocol, &t.LanPort, &t.PublicIP, &t.PublicPort,
+		&t.ForwardTarget, &en, &syncJSON, &t.StunServer, &dnsAJSON, &dnsTxtJSON,
+		&wh, &tg, &t.NotifyTemplate,
+	)
 	if err != nil {
 		return TunnelRule{}, err
 	}
 	t.Enabled = en != 0
+	t.WebhookEnabled = wh != 0
+	t.TelegramEnabled = tg != 0
+	if strings.TrimSpace(t.StunServer) == "" {
+		t.StunServer = "stun.miwifi.com"
+	}
 	_ = json.Unmarshal([]byte(syncJSON), &t.SyncTargets)
+	_ = json.Unmarshal([]byte(dnsAJSON), &t.DnsARecords)
+	_ = json.Unmarshal([]byte(dnsTxtJSON), &t.DnsTxtRecords)
 	if t.SyncTargets == nil {
 		t.SyncTargets = []string{}
+	}
+	if t.DnsARecords == nil {
+		t.DnsARecords = []string{}
+	}
+	if t.DnsTxtRecords == nil {
+		t.DnsTxtRecords = []string{}
 	}
 	return t, nil
 }
 
+func (s *Store) ListTunnels() ([]TunnelRule, error) {
+	rows, err := s.db.Query(`SELECT ` + tunnelCols + ` FROM tunnel_rules ORDER BY rowid ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]TunnelRule, 0)
+	for rows.Next() {
+		t, err := scanTunnel(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetTunnel(id string) (TunnelRule, error) {
+	t, err := scanTunnel(s.db.QueryRow(`SELECT `+tunnelCols+` FROM tunnel_rules WHERE id = ?`, id).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return TunnelRule{}, ErrNotFound
+	}
+	return t, err
+}
+
 func (s *Store) SetTunnelEnabled(id string, enabled bool) (TunnelRule, error) {
-	if _, err := s.GetTunnel(id); err != nil {
-		return TunnelRule{}, err
-	}
-	if _, err := s.db.Exec(`UPDATE tunnel_rules SET enabled = ? WHERE id = ?`, boolToInt(enabled), id); err != nil {
-		return TunnelRule{}, err
-	}
-	return s.GetTunnel(id)
+	return s.UpdateTunnel(id, TunnelRulePatch{Enabled: &enabled})
 }
 
 func (s *Store) CreateTunnel(in TunnelRuleInput) (TunnelRule, error) {
@@ -53,16 +85,112 @@ func (s *Store) CreateTunnel(in TunnelRuleInput) (TunnelRule, error) {
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
+	stun := strings.TrimSpace(in.StunServer)
+	if stun == "" {
+		stun = "stun.miwifi.com"
+	}
+	dnsA := cleanStringList(in.DnsARecords, true)
+	dnsTxt := cleanStringList(in.DnsTxtRecords, true)
+	wh := false
+	if in.WebhookEnabled != nil {
+		wh = *in.WebhookEnabled
+	}
+	tg := true
+	if in.TelegramEnabled != nil {
+		tg = *in.TelegramEnabled
+	}
 	syncTargets := in.SyncTargets
 	if len(syncTargets) == 0 {
-		syncTargets = []string{"CF TXT", "TG"}
+		syncTargets = deriveSyncTargets(dnsA, dnsTxt, wh, tg)
 	}
-	b, _ := json.Marshal(syncTargets)
-	id := newID("tn")
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		id = newID("tn")
+	}
+	sb, _ := json.Marshal(syncTargets)
+	ab, _ := json.Marshal(dnsA)
+	tb, _ := json.Marshal(dnsTxt)
 	_, err := s.db.Exec(`
-		INSERT INTO tunnel_rules (id, name, protocol, lan_port, public_ip, public_port, forward_target, enabled, sync_targets_json)
-		VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`,
-		id, name, proto, in.LanPort, target, boolToInt(enabled), string(b))
+		INSERT INTO tunnel_rules (id, name, protocol, lan_port, public_ip, public_port, forward_target, enabled, sync_targets_json, stun_server, dns_a_json, dns_txt_json, webhook_enabled, telegram_enabled, notify_template)
+		VALUES (?, ?, ?, ?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, proto, in.LanPort, target, boolToInt(enabled), string(sb), stun, string(ab), string(tb), boolToInt(wh), boolToInt(tg), strings.TrimSpace(in.NotifyTemplate))
+	if err != nil {
+		return TunnelRule{}, err
+	}
+	return s.GetTunnel(id)
+}
+
+func (s *Store) UpdateTunnel(id string, patch TunnelRulePatch) (TunnelRule, error) {
+	cur, err := s.GetTunnel(id)
+	if err != nil {
+		return TunnelRule{}, err
+	}
+	if patch.Name != nil {
+		cur.Name = strings.TrimSpace(*patch.Name)
+	}
+	if patch.Protocol != nil {
+		p := strings.ToUpper(strings.TrimSpace(*patch.Protocol))
+		if p == "TCP" || p == "UDP" {
+			cur.Protocol = p
+		}
+	}
+	if patch.LanPort != nil {
+		if *patch.LanPort < 1 || *patch.LanPort > 65535 {
+			return TunnelRule{}, errors.New("lanPort must be between 1 and 65535")
+		}
+		cur.LanPort = *patch.LanPort
+	}
+	if patch.ForwardTarget != nil {
+		cur.ForwardTarget = strings.TrimSpace(*patch.ForwardTarget)
+	}
+	if patch.Enabled != nil {
+		cur.Enabled = *patch.Enabled
+	}
+	if patch.StunServer != nil {
+		cur.StunServer = strings.TrimSpace(*patch.StunServer)
+		if cur.StunServer == "" {
+			cur.StunServer = "stun.miwifi.com"
+		}
+	}
+	recomputeSync := false
+	if patch.DnsARecords != nil {
+		cur.DnsARecords = cleanStringList(*patch.DnsARecords, true)
+		recomputeSync = true
+	}
+	if patch.DnsTxtRecords != nil {
+		cur.DnsTxtRecords = cleanStringList(*patch.DnsTxtRecords, true)
+		recomputeSync = true
+	}
+	if patch.WebhookEnabled != nil {
+		cur.WebhookEnabled = *patch.WebhookEnabled
+		recomputeSync = true
+	}
+	if patch.TelegramEnabled != nil {
+		cur.TelegramEnabled = *patch.TelegramEnabled
+		recomputeSync = true
+	}
+	if patch.NotifyTemplate != nil {
+		cur.NotifyTemplate = strings.TrimSpace(*patch.NotifyTemplate)
+	}
+	if patch.SyncTargets != nil {
+		cur.SyncTargets = *patch.SyncTargets
+	} else if recomputeSync {
+		cur.SyncTargets = deriveSyncTargets(cur.DnsARecords, cur.DnsTxtRecords, cur.WebhookEnabled, cur.TelegramEnabled)
+	}
+	if cur.Name == "" || cur.ForwardTarget == "" {
+		return TunnelRule{}, errors.New("name and forwardTarget cannot be empty")
+	}
+
+	sb, _ := json.Marshal(cur.SyncTargets)
+	ab, _ := json.Marshal(cur.DnsARecords)
+	tb, _ := json.Marshal(cur.DnsTxtRecords)
+	_, err = s.db.Exec(`
+		UPDATE tunnel_rules
+		SET name=?, protocol=?, lan_port=?, forward_target=?, enabled=?, sync_targets_json=?, stun_server=?, dns_a_json=?, dns_txt_json=?, webhook_enabled=?, telegram_enabled=?, notify_template=?
+		WHERE id=?`,
+		cur.Name, cur.Protocol, cur.LanPort, cur.ForwardTarget, boolToInt(cur.Enabled),
+		string(sb), cur.StunServer, string(ab), string(tb),
+		boolToInt(cur.WebhookEnabled), boolToInt(cur.TelegramEnabled), cur.NotifyTemplate, id)
 	if err != nil {
 		return TunnelRule{}, err
 	}
@@ -97,4 +225,22 @@ func (s *Store) UpdateTunnelPublicEndpoint(id, publicIP string, publicPort int) 
 	}
 	updated, err := s.GetTunnel(id)
 	return updated, true, err
+}
+
+func deriveSyncTargets(dnsA, dnsTxt []string, webhook, tg bool) []string {
+	var out []string
+	if len(dnsA) > 0 && len(dnsTxt) > 0 {
+		out = append(out, "CF A/TXT")
+	} else if len(dnsA) > 0 {
+		out = append(out, "CF A")
+	} else if len(dnsTxt) > 0 {
+		out = append(out, "CF TXT")
+	}
+	if webhook {
+		out = append(out, "跳板机")
+	}
+	if tg {
+		out = append(out, "TG")
+	}
+	return out
 }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: NetGate Control Plane API
-  version: 0.2.0
+  version: 0.3.0
   description: Single source of truth for NetGate Go backend and Vue 3.5 WebUI.
 servers:
   - url: /api/v1
@@ -183,7 +183,7 @@ paths:
   /tunnels/{id}:
     patch:
       operationId: updateTunnel
-      summary: Enable or disable a STUN tunnel rule
+      summary: Update any field or toggle an existing STUN tunnel rule
       parameters:
         - name: id
           in: path
@@ -195,11 +195,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [enabled]
-              properties:
-                enabled:
-                  type: boolean
+              $ref: "#/components/schemas/TunnelRulePatch"
       responses:
         "200":
           description: Updated tunnel
@@ -489,6 +485,42 @@ paths:
               schema:
                 $ref: "#/components/schemas/SettingsPayload"
 
+  /settings/test-cloudflare:
+    post:
+      operationId: testCloudflare
+      summary: Read-only Cloudflare zone connectivity verification
+      responses:
+        "200":
+          description: Test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+
+  /settings/test-telegram:
+    post:
+      operationId: testTelegram
+      summary: Send a test message through the configured Telegram bot and proxy
+      responses:
+        "200":
+          description: Test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+
+  /system/clear-demo:
+    post:
+      operationId: clearDemoRules
+      summary: Snapshot current DB and clear all proxy and tunnel rules
+      responses:
+        "200":
+          description: Clear result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+
 components:
   schemas:
     OkResponse:
@@ -708,7 +740,7 @@ components:
 
     ProxyRule:
       type: object
-      required: [id, name, host, target, mode, enabled, tempRemainingSec, preset, websocket, tlsInsecureSkipVerify]
+      required: [id, name, host, target, mode, enabled, tempRemainingSec, preset, websocket, tlsInsecureSkipVerify, lanOnly]
       properties:
         id:
           type: string
@@ -716,6 +748,10 @@ components:
           type: string
         host:
           type: string
+        extraHosts:
+          type: array
+          items:
+            type: string
         target:
           type: string
         mode:
@@ -731,6 +767,8 @@ components:
           type: boolean
         tlsInsecureSkipVerify:
           type: boolean
+        lanOnly:
+          type: boolean
 
     ProxyRuleInput:
       type: object
@@ -740,6 +778,10 @@ components:
           type: string
         host:
           type: string
+        extraHosts:
+          type: array
+          items:
+            type: string
         target:
           type: string
         mode:
@@ -752,6 +794,8 @@ components:
         tlsInsecureSkipVerify:
           type: boolean
         websocket:
+          type: boolean
+        lanOnly:
           type: boolean
 
     ProxyRulePatch:
@@ -761,6 +805,10 @@ components:
           type: string
         host:
           type: string
+        extraHosts:
+          type: array
+          items:
+            type: string
         target:
           type: string
         mode:
@@ -774,10 +822,12 @@ components:
           type: boolean
         websocket:
           type: boolean
+        lanOnly:
+          type: boolean
 
     TunnelRule:
       type: object
-      required: [id, name, protocol, lanPort, publicIp, publicPort, forwardTarget, enabled, syncTargets]
+      required: [id, name, protocol, lanPort, publicIp, publicPort, forwardTarget, enabled, syncTargets, stunServer, dnsARecords, dnsTxtRecords, webhookEnabled, telegramEnabled]
       properties:
         id:
           type: string
@@ -800,10 +850,65 @@ components:
           type: array
           items:
             type: string
+        stunServer:
+          type: string
+        dnsARecords:
+          type: array
+          items:
+            type: string
+        dnsTxtRecords:
+          type: array
+          items:
+            type: string
+        webhookEnabled:
+          type: boolean
+        telegramEnabled:
+          type: boolean
+        notifyTemplate:
+          type: string
 
     TunnelRuleInput:
       type: object
       required: [name, protocol, lanPort, forwardTarget]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        protocol:
+          type: string
+          enum: [TCP, UDP]
+        lanPort:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        forwardTarget:
+          type: string
+        enabled:
+          type: boolean
+        syncTargets:
+          type: array
+          items:
+            type: string
+        stunServer:
+          type: string
+        dnsARecords:
+          type: array
+          items:
+            type: string
+        dnsTxtRecords:
+          type: array
+          items:
+            type: string
+        webhookEnabled:
+          type: boolean
+        telegramEnabled:
+          type: boolean
+        notifyTemplate:
+          type: string
+
+    TunnelRulePatch:
+      type: object
       properties:
         name:
           type: string
@@ -822,6 +927,22 @@ components:
           type: array
           items:
             type: string
+        stunServer:
+          type: string
+        dnsARecords:
+          type: array
+          items:
+            type: string
+        dnsTxtRecords:
+          type: array
+          items:
+            type: string
+        webhookEnabled:
+          type: boolean
+        telegramEnabled:
+          type: boolean
+        notifyTemplate:
+          type: string
 
     DdnsRecord:
       type: object
@@ -905,12 +1026,41 @@ components:
 
     SettingsPayload:
       type: object
-      required: [zoneName, netInterface, ikuaiEndpoint, webhookUrl, telegramProxyUrl, ddnsIntervalSec]
+      required:
+        - zoneName
+        - netInterface
+        - acmeEmail
+        - certDomains
+        - listenPorts
+        - ikuaiEndpoint
+        - webhookUrl
+        - telegramProxyUrl
+        - ddnsIntervalSec
+        - ddnsTtl
+        - ddnsIpv6Enabled
+        - ddnsIpv6GetType
+        - ddnsIpv6Url
+        - ddnsIpv6Reg
+        - ddnsIpv6Domains
+        - ddnsIpv4Enabled
+        - ddnsIpv4GetType
+        - ddnsIpv4Url
+        - ddnsIpv4Domains
       properties:
         zoneName:
           type: string
         netInterface:
           type: string
+        acmeEmail:
+          type: string
+        certDomains:
+          type: array
+          items:
+            type: string
+        listenPorts:
+          type: array
+          items:
+            type: integer
         ikuaiEndpoint:
           type: string
         webhookUrl:
@@ -923,6 +1073,34 @@ components:
           type: integer
           minimum: 60
           maximum: 3600
+        ddnsTtl:
+          type: integer
+          minimum: 60
+          maximum: 86400
+        ddnsIpv6Enabled:
+          type: boolean
+        ddnsIpv6GetType:
+          type: string
+          enum: [netInterface, url]
+        ddnsIpv6Url:
+          type: string
+        ddnsIpv6Reg:
+          type: string
+        ddnsIpv6Domains:
+          type: array
+          items:
+            type: string
+        ddnsIpv4Enabled:
+          type: boolean
+        ddnsIpv4GetType:
+          type: string
+          enum: [netInterface, url]
+        ddnsIpv4Url:
+          type: string
+        ddnsIpv4Domains:
+          type: array
+          items:
+            type: string
         cloudflareTokenConfigured:
           type: boolean
         telegramConfigured:

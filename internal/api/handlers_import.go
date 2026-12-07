@@ -111,12 +111,14 @@ func (s *Server) handleLuckyApply(w http.ResponseWriter, r *http.Request) {
 		_, err := s.store.CreateProxy(store.ProxyRuleInput{
 			Name:                  item.Name,
 			Host:                  item.Host,
+			ExtraHosts:            item.ExtraHosts,
 			Target:                item.Target,
 			Mode:                  item.Mode,
 			Preset:                "Lucky导入",
 			Enabled:               &en,
 			Websocket:             item.Websocket,
 			TLSInsecureSkipVerify: item.TLSInsecureSkipVerify,
+			LanOnly:               item.LanOnly,
 		}, now)
 		if err != nil {
 			skipProxies++

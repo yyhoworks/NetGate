@@ -14,15 +14,17 @@ import (
 )
 
 type ProxyCandidate struct {
-	Name                  string `json:"name"`
-	Host                  string `json:"host"`
-	Target                string `json:"target"`
-	Mode                  string `json:"mode"`
-	OriginalEnabled       bool   `json:"originalEnabled"`
-	WillEnable            bool   `json:"willEnable"`
-	Websocket             bool   `json:"websocket"`
-	TLSInsecureSkipVerify bool   `json:"tlsInsecureSkipVerify"`
-	Exists                bool   `json:"exists"`
+	Name                  string   `json:"name"`
+	Host                  string   `json:"host"`
+	ExtraHosts            []string `json:"extraHosts,omitempty"`
+	Target                string   `json:"target"`
+	Mode                  string   `json:"mode"`
+	OriginalEnabled       bool     `json:"originalEnabled"`
+	WillEnable            bool     `json:"willEnable"`
+	Websocket             bool     `json:"websocket"`
+	TLSInsecureSkipVerify bool     `json:"tlsInsecureSkipVerify"`
+	LanOnly               bool     `json:"lanOnly"`
+	Exists                bool     `json:"exists"`
 }
 
 type TunnelCandidate struct {
@@ -145,9 +147,19 @@ func parseWebServiceRules(raw []byte, forceDisabled bool) []ProxyCandidate {
 			if !ok {
 				continue
 			}
-			host := firstString(sm, "Domains", "FrontEndDomains", "domains", "Domain", "domain")
+			allHosts := allStrings(sm, "Domains", "FrontEndDomains", "domains", "Domain", "domain")
+			host := ""
+			var extraHosts []string
+			if len(allHosts) > 0 {
+				host = strings.TrimSpace(strings.ToLower(allHosts[0]))
+				for _, eh := range allHosts[1:] {
+					eh = strings.TrimSpace(strings.ToLower(eh))
+					if eh != "" && eh != host {
+						extraHosts = append(extraHosts, eh)
+					}
+				}
+			}
 			target := firstString(sm, "Locations", "BackendAddr", "locations", "DefaultAddr", "target")
-			host = strings.TrimSpace(strings.ToLower(host))
 			target = strings.TrimSpace(target)
 			if host == "" || target == "" || seenHost[host] {
 				continue
@@ -165,6 +177,7 @@ func parseWebServiceRules(raw []byte, forceDisabled bool) []ProxyCandidate {
 			out = append(out, ProxyCandidate{
 				Name:                  name,
 				Host:                  host,
+				ExtraHosts:            extraHosts,
 				Target:                target,
 				Mode:                  mode,
 				OriginalEnabled:       origEn,
@@ -235,6 +248,32 @@ func extractSlice(m map[string]any, keys ...string) []any {
 		if v, ok := m[k]; ok {
 			if s, ok := v.([]any); ok {
 				return s
+			}
+		}
+	}
+	return nil
+}
+
+func allStrings(m map[string]any, keys ...string) []string {
+	for _, k := range keys {
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		switch t := v.(type) {
+		case string:
+			if strings.TrimSpace(t) != "" {
+				return strings.Fields(strings.ReplaceAll(t, ",", " "))
+			}
+		case []any:
+			var out []string
+			for _, elem := range t {
+				if s, ok := elem.(string); ok && strings.TrimSpace(s) != "" {
+					out = append(out, strings.TrimSpace(s))
+				}
+			}
+			if len(out) > 0 {
+				return out
 			}
 		}
 	}
