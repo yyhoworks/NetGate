@@ -4,13 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yyhoworks/netgate/internal/store"
@@ -25,6 +26,7 @@ type EnginePaths struct {
 }
 
 type EngineManager struct {
+	mu        sync.Mutex
 	paths     EnginePaths
 	backupDir string
 }
@@ -51,7 +53,6 @@ func (m *EngineManager) inspectOne(ctx context.Context, name, binPath string, ar
 		MemoryMB:      memMB,
 	}
 	if binPath == "" {
-		st.Running = true // demo/local preview mode when no Linux binary path configured
 		return st
 	}
 	if _, err := os.Stat(binPath); err != nil {
@@ -69,53 +70,77 @@ func (m *EngineManager) inspectOne(ctx context.Context, name, binPath string, ar
 		if match := verTokenRe.FindString(string(out)); match != "" {
 			st.Version = match
 		}
-		st.Running = true
+		st.Running = isServiceActive(ctx, name)
 	}
 	return st
 }
 
-// AtomicReplaceBinary verifies expectedSHA256, backs up the existing target binary,
-// atomically installs the candidate binary, and rolls back automatically if verifyFn fails.
-func (m *EngineManager) AtomicReplaceBinary(targetPath, candidatePath, expectedSHA256 string, verifyFn func(path string) error) error {
-	raw, err := os.ReadFile(candidatePath)
-	if err != nil {
-		return fmt.Errorf("read candidate binary: %w", err)
+func isServiceActive(ctx context.Context, name string) bool {
+	svc := name
+	if name == "natter" {
+		svc = "natter-web"
 	}
-	sum := sha256.Sum256(raw)
-	actualHex := hex.EncodeToString(sum[:])
+	cctx, cancel := context.WithTimeout(ctx, 1*time.Second)
+	defer cancel()
+	if _, err := exec.LookPath("rc-service"); err == nil {
+		return exec.CommandContext(cctx, "rc-service", svc, "status").Run() == nil
+	}
+	return false
+}
+
+// AtomicReplaceBinary streams SHA-256 verification and file copy to keep memory low,
+// backs up the previous binary explicitly, atomically installs the candidate,
+// and restores via atomic rename if verifyFn fails.
+func (m *EngineManager) AtomicReplaceBinary(targetPath, candidatePath, expectedSHA256 string, verifyFn func(path string) error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	actualHex, err := ComputeFileSHA256(candidatePath)
+	if err != nil {
+		return err
+	}
 	if expectedSHA256 != "" && !strings.EqualFold(actualHex, strings.TrimSpace(expectedSHA256)) {
 		return fmt.Errorf("sha256 mismatch: expected %s got %s", expectedSHA256, actualHex)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+	targetDir := filepath.Dir(targetPath)
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(m.backupDir, 0o755); err != nil {
 		return err
 	}
 
-	var prevBytes []byte
-	hadPrev := false
-	if b, err := os.ReadFile(targetPath); err == nil {
-		prevBytes = b
-		hadPrev = true
-		bakName := fmt.Sprintf("bin-%s-%s", filepath.Base(targetPath), time.Now().Format("20060102-150405"))
-		_ = os.WriteFile(filepath.Join(m.backupDir, bakName), b, 0o755)
+	var rollbackStage string
+	if _, err := os.Stat(targetPath); err == nil {
+		bakName := fmt.Sprintf("bin-%s-%s", filepath.Base(targetPath), time.Now().Format("20060102-150405.000"))
+		bakPath := filepath.Join(m.backupDir, bakName)
+		if err := copyFileStream(targetPath, bakPath, 0o755); err != nil {
+			return fmt.Errorf("backup previous binary: %w", err)
+		}
+		rollbackStage = targetPath + ".rollback-" + fmt.Sprintf("%d", time.Now().UnixNano())
+		if err := copyFileStream(targetPath, rollbackStage, 0o755); err != nil {
+			return fmt.Errorf("stage rollback binary: %w", err)
+		}
+		defer func() { _ = os.Remove(rollbackStage) }()
 	}
 
-	tmpPath := targetPath + ".new"
-	if err := os.WriteFile(tmpPath, raw, 0o755); err != nil {
-		return fmt.Errorf("write staging binary: %w", err)
+	stagingPath := fmt.Sprintf("%s.new-%d", targetPath, time.Now().UnixNano())
+	if err := copyFileStream(candidatePath, stagingPath, 0o755); err != nil {
+		_ = os.Remove(stagingPath)
+		return fmt.Errorf("stage candidate binary: %w", err)
 	}
-	if err := os.Rename(tmpPath, targetPath); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := os.Rename(stagingPath, targetPath); err != nil {
+		_ = os.Remove(stagingPath)
 		return fmt.Errorf("atomic rename binary: %w", err)
 	}
 
 	if verifyFn != nil {
 		if err := verifyFn(targetPath); err != nil {
-			if hadPrev {
-				_ = os.WriteFile(targetPath, prevBytes, 0o755)
+			if rollbackStage != "" {
+				if rbErr := os.Rename(rollbackStage, targetPath); rbErr != nil {
+					return fmt.Errorf("verify failed (%v) AND rollback rename failed (%v)", err, rbErr)
+				}
 			} else {
 				_ = os.Remove(targetPath)
 			}
@@ -126,10 +151,31 @@ func (m *EngineManager) AtomicReplaceBinary(targetPath, candidatePath, expectedS
 }
 
 func ComputeFileSHA256(path string) (string, error) {
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
-		return "", errors.New("read file for sha256 failed")
+		return "", fmt.Errorf("open file for sha256: %w", err)
 	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", fmt.Errorf("hash file: %w", err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func copyFileStream(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }

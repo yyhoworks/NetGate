@@ -69,7 +69,7 @@ func runServe(args []string) {
 		}
 	}
 
-	cm := caddy.NewManager(genDir, *caddyBin, *reloadCaddy)
+	cm := caddy.NewManager(genDir, *caddyBin, *zoneName, *reloadCaddy)
 	if proxies, err := st.ListProxies(time.Now()); err == nil {
 		if _, err := cm.Apply(proxies, time.Now()); err != nil {
 			log.Printf("initial caddy render warning: %v", err)
@@ -101,9 +101,13 @@ func runServe(args []string) {
 
 	srv := api.NewServer(api.ServerOptions{
 		Version:      version,
+		ZoneName:     *zoneName,
+		AdminToken:   os.Getenv("NETGATE_ADMIN_TOKEN"),
+		HookToken:    os.Getenv("NETGATE_HOOK_TOKEN"),
 		Store:        st,
 		Caddy:        cm,
 		Ddns:         dm,
+		Cloudflare:   cfCli,
 		Pipeline:     proc,
 		Backups:      bm,
 		Engines:      em,

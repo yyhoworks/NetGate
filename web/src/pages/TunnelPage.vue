@@ -1,19 +1,26 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { listTunnels, reportTunnelEvent, updateTunnel, type TunnelRule } from '../api/client'
+import { computed, onMounted, ref } from 'vue'
+import { listProxies, listTunnels, updateTunnel, type ProxyRule, type TunnelRule } from '../api/client'
 import { buildClientExportSnippet } from '../adapters/clientExport'
 import { useToast } from '../composables/useToast'
 import ClientExportModal from '../widgets/ClientExportModal.vue'
 
 const { showToast } = useToast()
 const tunnels = ref<TunnelRule[]>([])
+const proxies = ref<ProxyRule[]>([])
 const exportOpen = ref(false)
 const exportTitle = ref('')
 const exportSnippet = ref('')
 
+const primaryWebHost = computed(
+  () => proxies.value.find((p) => p.enabled)?.host || proxies.value[0]?.host || ''
+)
+
 async function load() {
   try {
-    tunnels.value = await listTunnels()
+    const [tList, pList] = await Promise.all([listTunnels(), listProxies()])
+    tunnels.value = tList
+    proxies.value = pList
   } catch (err) {
     showToast(err instanceof Error ? err.message : '加载打洞通道失败')
   }
@@ -21,11 +28,16 @@ async function load() {
 
 function openExport(rule: TunnelRule) {
   const kind = rule.id === 'wg' ? 'wg' : rule.id === 'ss' ? 'ss' : 'web'
+  if (kind === 'web' && !primaryWebHost.value) {
+    showToast('暂无可用的反向代理域名，请先在反向代理页配置域名')
+    return
+  }
   exportTitle.value = `导出 ${rule.name} 连接配置`
   exportSnippet.value = buildClientExportSnippet({
     kind,
     publicIp: rule.publicIp,
-    publicPort: rule.publicPort
+    publicPort: rule.publicPort,
+    domain: primaryWebHost.value || undefined
   })
   exportOpen.value = true
 }
@@ -37,22 +49,6 @@ async function onToggle(rule: TunnelRule) {
     showToast(`${rule.name} 已${rule.enabled ? '停用' : '启用'}`)
   } catch (err) {
     showToast(err instanceof Error ? err.message : '切换通道失败')
-  }
-}
-
-async function onSimulateHook() {
-  const nextPort = 30000 + Math.floor(Math.random() * 19000)
-  try {
-    const res = await reportTunnelEvent({
-      tunnelId: 'web',
-      protocol: 'TCP',
-      publicIp: '198.51.100.42',
-      publicPort: nextPort
-    })
-    await load()
-    showToast(res.changed ? `已通过 STUN 回调更新 Web 端口至 ${res.publicAddr}` : '端口未变化（已幂等去重）')
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : '回调失败')
   }
 }
 
@@ -71,7 +67,6 @@ onMounted(load)
       <h2>STUN 打洞与爱快静态内核 DNAT</h2>
       <div class="sp" />
       <span class="tag ok pill">Natter 仅保活 · 零用户态折返</span>
-      <button type="button" class="btn sm subtle" @click="onSimulateHook">模拟 Natter 回调</button>
     </div>
 
     <div class="tbl-wrap">

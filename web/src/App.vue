@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeftRight, Globe, LayoutGrid, List, Lock, PanelLeft, Settings } from '@lucide/vue'
 import { useToast } from './composables/useToast'
+import logoUrl from './assets/logo.png'
 
 const route = useRoute()
 const router = useRouter()
@@ -54,7 +55,7 @@ function setWidth(wide: boolean) {
   <div class="shell">
     <aside class="side">
       <div class="brand-row">
-        <div class="brand-mark">N</div>
+        <img :src="logoUrl" alt="NetGate" class="brand-mark" width="30" height="30" />
         <div v-if="!miniSide" class="brand-text">
           <div class="brand-name">NetGate</div>
           <div class="brand-sub">外网入口控制台</div>
@@ -141,14 +142,11 @@ function setWidth(wide: boolean) {
   padding: 2px 6px;
 }
 .brand-mark {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 8px;
-  background: var(--nav-active-bg);
-  color: var(--nav-active-ink);
-  font-weight: 700;
-  display: grid;
-  place-items: center;
+  object-fit: cover;
+  display: block;
   flex: none;
 }
 .brand-text {

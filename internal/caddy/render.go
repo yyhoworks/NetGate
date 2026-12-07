@@ -16,19 +16,24 @@ type RenderOptions struct {
 
 var (
 	unsafeCharsRe = regexp.MustCompile(`[\r\n\t{} ;]`)
+	controlCharRe = regexp.MustCompile(`[\x00-\x1f\x7f]`)
 	matcherClean  = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 )
 
-func DefaultRenderOptions() RenderOptions {
+func DefaultRenderOptions(zoneName string) RenderOptions {
+	z := strings.TrimSpace(zoneName)
+	if z == "" {
+		z = "example.com"
+	}
 	return RenderOptions{
-		WildcardHosts: []string{"*.example.com"},
+		WildcardHosts: []string{"*." + z, "*.ipv6." + z},
 		Ports:         []int{443, 6888},
 	}
 }
 
 func RenderCaddyfile(proxies []store.ProxyRule, now time.Time, opts RenderOptions) (string, int, error) {
 	if len(opts.WildcardHosts) == 0 {
-		opts.WildcardHosts = []string{"*.example.com"}
+		opts = DefaultRenderOptions("example.com")
 	}
 	if len(opts.Ports) == 0 {
 		opts.Ports = []int{443, 6888}
@@ -40,6 +45,9 @@ func RenderCaddyfile(proxies []store.ProxyRule, now time.Time, opts RenderOption
 
 	var siteAddrs []string
 	for _, h := range opts.WildcardHosts {
+		if unsafeCharsRe.MatchString(h) || controlCharRe.MatchString(h) {
+			return "", 0, fmt.Errorf("wildcard host %q contains unsafe characters", h)
+		}
 		for _, port := range opts.Ports {
 			siteAddrs = append(siteAddrs, fmt.Sprintf("%s:%d", h, port))
 		}
@@ -53,13 +61,15 @@ func RenderCaddyfile(proxies []store.ProxyRule, now time.Time, opts RenderOption
 		if !p.IsActiveAt(now) {
 			continue
 		}
-		if unsafeCharsRe.MatchString(p.Host) || unsafeCharsRe.MatchString(p.Target) {
-			return "", 0, fmt.Errorf("proxy rule %q contains unsafe characters", p.Name)
+		if controlCharRe.MatchString(p.Name) || unsafeCharsRe.MatchString(p.Host) || controlCharRe.MatchString(p.Host) || unsafeCharsRe.MatchString(p.Target) || controlCharRe.MatchString(p.Target) {
+			return "", 0, fmt.Errorf("proxy rule %q contains unsafe characters", p.ID)
 		}
 		active++
 		tag := fmt.Sprintf("r%d_%s", i+1, matcherClean.ReplaceAllString(p.ID, "_"))
 		if p.TempUntil > now.Unix() && !p.Enabled {
-			b.WriteString(fmt.Sprintf("\t# Temporary admin entry (%s)\n", p.Name))
+			safeName := strings.ReplaceAll(p.Name, "\r", "")
+			safeName = strings.ReplaceAll(safeName, "\n", "")
+			b.WriteString(fmt.Sprintf("\t# Temporary admin entry (%s)\n", safeName))
 		}
 		b.WriteString(fmt.Sprintf("\t@%s host %s\n", tag, p.Host))
 		b.WriteString(fmt.Sprintf("\thandle @%s {\n", tag))

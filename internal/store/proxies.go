@@ -178,3 +178,35 @@ func (s *Store) DeleteProxy(id string) error {
 	}
 	return nil
 }
+
+// RestoreProxyRow re-inserts or overwrites a proxy rule verbatim (used for compensating rollback).
+func (s *Store) RestoreProxyRow(r ProxyRule) error {
+	_, err := s.db.Exec(`
+		INSERT INTO proxy_rules (id, name, host, target, mode, enabled, temp_until, preset, websocket, tls_insecure, sort_order, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name=excluded.name, host=excluded.host, target=excluded.target, mode=excluded.mode,
+			enabled=excluded.enabled, temp_until=excluded.temp_until, preset=excluded.preset,
+			websocket=excluded.websocket, tls_insecure=excluded.tls_insecure`,
+		r.ID, r.Name, r.Host, r.Target, r.Mode, boolToInt(r.Enabled), r.TempUntil,
+		r.Preset, boolToInt(r.Websocket), boolToInt(r.TLSInsecureSkipVerify), time.Now().Unix())
+	return err
+}
+
+// ListExpiredTempProxyNames returns names of rules whose temporary window has elapsed without clearing them.
+func (s *Store) ListExpiredTempProxyNames(now time.Time) ([]string, error) {
+	rows, err := s.db.Query(`SELECT name FROM proxy_rules WHERE temp_until > 0 AND temp_until <= ?`, now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var expired []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		expired = append(expired, name)
+	}
+	return expired, rows.Err()
+}

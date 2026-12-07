@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -9,10 +10,12 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yyhoworks/netgate/internal/caddy"
 	"github.com/yyhoworks/netgate/internal/ddns"
+	"github.com/yyhoworks/netgate/internal/integration/cloudflare"
 	"github.com/yyhoworks/netgate/internal/pipeline"
 	"github.com/yyhoworks/netgate/internal/store"
 	"github.com/yyhoworks/netgate/internal/updater"
@@ -22,9 +25,13 @@ const APILevel = 1
 
 type ServerOptions struct {
 	Version      string
+	ZoneName     string
+	AdminToken   string
+	HookToken    string
 	Store        *store.Store
 	Caddy        *caddy.Manager
 	Ddns         *ddns.Manager
+	Cloudflare   *cloudflare.Client
 	Pipeline     *pipeline.Processor
 	Backups      *updater.BackupManager
 	Engines      *updater.EngineManager
@@ -33,10 +40,15 @@ type ServerOptions struct {
 }
 
 type Server struct {
+	applyMu      sync.Mutex
 	version      string
+	zoneName     string
+	adminToken   string
+	hookToken    string
 	store        *store.Store
 	caddy        *caddy.Manager
 	ddns         *ddns.Manager
+	cf           *cloudflare.Client
 	pipeline     *pipeline.Processor
 	backups      *updater.BackupManager
 	engines      *updater.EngineManager
@@ -47,11 +59,19 @@ type Server struct {
 }
 
 func NewServer(opts ServerOptions) *Server {
+	zone := strings.TrimSpace(opts.ZoneName)
+	if zone == "" {
+		zone = "example.com"
+	}
 	s := &Server{
 		version:      opts.Version,
+		zoneName:     zone,
+		adminToken:   strings.TrimSpace(opts.AdminToken),
+		hookToken:    strings.TrimSpace(opts.HookToken),
 		store:        opts.Store,
 		caddy:        opts.Caddy,
 		ddns:         opts.Ddns,
+		cf:           opts.Cloudflare,
 		pipeline:     opts.Pipeline,
 		backups:      opts.Backups,
 		engines:      opts.Engines,
@@ -65,7 +85,48 @@ func NewServer(opts ServerOptions) *Server {
 }
 
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return s.authMiddleware(s.mux)
+}
+
+func (s *Server) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if !strings.HasPrefix(p, "/api/v1/") || p == "/api/v1/health" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if p == "/api/v1/tunnels/hook" {
+			if s.hookToken != "" && !tokenMatches(extractToken(r, "X-NetGate-Hook-Token"), s.hookToken) {
+				writeErr(w, http.StatusUnauthorized, "missing or invalid hook token")
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		if s.adminToken != "" && !tokenMatches(extractToken(r, "X-NetGate-Token"), s.adminToken) {
+			writeErr(w, http.StatusUnauthorized, "unauthorized: valid bearer token required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func extractToken(r *http.Request, customHeader string) string {
+	if h := strings.TrimSpace(r.Header.Get(customHeader)); h != "" {
+		return h
+	}
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+		return strings.TrimSpace(auth[7:])
+	}
+	return ""
+}
+
+func tokenMatches(got, expected string) bool {
+	if got == "" || expected == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(expected)) == 1
 }
 
 func (s *Server) StartExpiryWatcher(ctx context.Context) {
@@ -81,9 +142,14 @@ func (s *Server) StartExpiryWatcher(ctx context.Context) {
 	}
 }
 
+// sweepExpiredTempRules applies Caddy FIRST before clearing DB markers so failed
+// reloads keep the pending expiry work and automatically retry on the next tick.
 func (s *Server) sweepExpiredTempRules() {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
 	now := s.now()
-	expired, err := s.store.ExpireTempProxies(now)
+	expired, err := s.store.ListExpiredTempProxyNames(now)
 	if err != nil || len(expired) == 0 {
 		return
 	}
@@ -94,7 +160,11 @@ func (s *Server) sweepExpiredTempRules() {
 		return
 	}
 	if _, err := s.caddy.Apply(proxies, now); err != nil {
-		log.Printf("expire sweep caddy apply: %v", err)
+		log.Printf("expire sweep caddy apply (will retry): %v", err)
+		return
+	}
+	if _, err := s.store.ExpireTempProxies(now); err != nil {
+		log.Printf("expire sweep clear markers: %v", err)
 		return
 	}
 	_ = s.store.AppendLog(

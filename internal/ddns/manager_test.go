@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestDdnsApplyAndMaskedPreview(t *testing.T) {
+func TestDdnsApplyQuotedWildcardYAMLAndMaskedPreview(t *testing.T) {
 	genDir := filepath.Join(t.TempDir(), "gen")
 	mgr := NewManager(genDir, Config{
 		NetInterface: "eth0",
@@ -22,8 +22,9 @@ func TestDdnsApplyAndMaskedPreview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read generated yaml: %v", err)
 	}
-	if !strings.Contains(string(raw), "netinterface: eth0") || !strings.Contains(string(raw), "enable: false") {
-		t.Fatalf("unexpected generated yaml:\n%s", string(raw))
+	text := string(raw)
+	if !strings.Contains(text, `netinterface: "eth0"`) || !strings.Contains(text, `- "*.example.com"`) || !strings.Contains(text, `- "*.ipv6.example.com"`) {
+		t.Fatalf("wildcard domains must be YAML-quoted (never bare alias *): \n%s", text)
 	}
 
 	preview := mgr.PreviewYAML()

@@ -69,11 +69,11 @@ func renderYAML(iface string, domains []string, secret string) string {
 	b.WriteString("    ipv6:\n")
 	b.WriteString("      enable: true\n")
 	b.WriteString("      gettype: netInterface\n")
-	b.WriteString(fmt.Sprintf("      netinterface: %s\n", iface))
+	b.WriteString(fmt.Sprintf("      netinterface: %q\n", iface))
 	b.WriteString("      ipv6reg: \"@1\"\n")
 	b.WriteString("      domains:\n")
 	for _, d := range domains {
-		b.WriteString(fmt.Sprintf("        - %s\n", d))
+		b.WriteString(fmt.Sprintf("        - %q\n", d))
 	}
 	b.WriteString("    dns:\n")
 	b.WriteString("      name: cloudflare\n")

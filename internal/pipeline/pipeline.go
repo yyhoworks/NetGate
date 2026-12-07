@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yyhoworks/netgate/internal/integration/cloudflare"
@@ -27,6 +28,7 @@ type HookResult struct {
 }
 
 type Processor struct {
+	mu       sync.Mutex
 	store    *store.Store
 	cf       *cloudflare.Client
 	zoneName string
@@ -51,63 +53,88 @@ func (p *Processor) HandleTunnelHook(ctx context.Context, in HookInput) (HookRes
 		return HookResult{}, fmt.Errorf("invalid tunnel hook payload")
 	}
 
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
 	start := time.Now()
 	now := p.now()
-	tunnel, changed, err := p.store.UpdateTunnelPublicEndpoint(in.TunnelID, in.PublicIP, in.PublicPort)
+	cur, err := p.store.GetTunnel(in.TunnelID)
 	if err != nil {
 		return HookResult{}, err
 	}
+	ip := strings.TrimSpace(in.PublicIP)
+	addr := fmt.Sprintf("%s:%d", ip, in.PublicPort)
 
-	addr := fmt.Sprintf("%s:%d", tunnel.PublicIP, tunnel.PublicPort)
-	res := HookResult{
-		Changed:    changed,
-		TunnelID:   tunnel.ID,
-		PublicAddr: addr,
-		Actions:    []string{},
+	if cur.PublicIP == ip && cur.PublicPort == in.PublicPort {
+		return HookResult{
+			Changed:    false,
+			TunnelID:   cur.ID,
+			PublicAddr: addr,
+			Actions:    []string{"dedup:unchanged"},
+		}, nil
 	}
-	if !changed {
-		res.Actions = append(res.Actions, "dedup:unchanged")
-		return res, nil
-	}
+
+	targetTunnel := cur
+	targetTunnel.PublicIP = ip
+	targetTunnel.PublicPort = in.PublicPort
 
 	settings, _ := p.store.GetSettings()
+	actions := []string{}
+	cfFailed := false
 
-	// 1. Cloudflare A / TXT upsert (if token configured)
+	// 1. Cloudflare A / TXT upsert BEFORE persisting dedup marker so failures are retried cleanly
 	if p.cf != nil && p.cf.Configured() {
-		for _, rec := range p.recordsForTunnel(tunnel) {
+		for _, rec := range p.recordsForTunnel(targetTunnel) {
 			if _, err := p.cf.UpsertRecord(ctx, p.zoneName, rec); err != nil {
-				res.Actions = append(res.Actions, fmt.Sprintf("cf:%s:error", rec.Type))
+				cfFailed = true
+				actions = append(actions, fmt.Sprintf("cf:%s:error", rec.Type))
 			} else {
-				res.Actions = append(res.Actions, fmt.Sprintf("cf:%s:%s:ok", rec.Type, rec.Name))
+				actions = append(actions, fmt.Sprintf("cf:%s:%s:ok", rec.Type, rec.Name))
 			}
 		}
 	} else {
-		res.Actions = append(res.Actions, "cf:skipped(no-token)")
+		actions = append(actions, "cf:skipped(no-token)")
 	}
 
-	// 2. Jump-host Webhook for web tunnel
-	if tunnel.ID == "web" && strings.TrimSpace(settings.WebhookURL) != "" && !strings.Contains(settings.WebhookURL, "example.test") {
+	if cfFailed {
+		_ = p.store.AppendLog(
+			"STUN",
+			"bad",
+			fmt.Sprintf("%s 公网端口 %s 同步 Cloudflare 失败，待下次回调重试（%s）", cur.Name, addr, strings.Join(actions, ", ")),
+			int(time.Since(start).Milliseconds()),
+			now,
+		)
+		return HookResult{Changed: true, TunnelID: cur.ID, PublicAddr: addr, Actions: actions}, fmt.Errorf("cloudflare sync failed; endpoint not committed so next hook will retry")
+	}
+
+	// 2. Persist observed endpoint only after primary DNS sync succeeds
+	if _, _, err := p.store.UpdateTunnelPublicEndpoint(cur.ID, ip, in.PublicPort); err != nil {
+		return HookResult{}, err
+	}
+
+	// 3. Jump-host Webhook for web tunnel
+	if cur.ID == "web" && strings.TrimSpace(settings.WebhookURL) != "" && !strings.Contains(settings.WebhookURL, "example.test") {
 		err := notify.SendWebhook(ctx, settings.WebhookURL, notify.WebhookEvent{
-			TunnelID:   tunnel.ID,
-			Protocol:   tunnel.Protocol,
-			PublicIP:   tunnel.PublicIP,
-			PublicPort: tunnel.PublicPort,
+			TunnelID:   cur.ID,
+			Protocol:   cur.Protocol,
+			PublicIP:   ip,
+			PublicPort: in.PublicPort,
 			Timestamp:  now.Format(time.RFC3339),
 		})
 		if err != nil {
-			res.Actions = append(res.Actions, "webhook:error")
+			actions = append(actions, "webhook:error")
 		} else {
-			res.Actions = append(res.Actions, "webhook:ok")
+			actions = append(actions, "webhook:ok")
 		}
-	} else if tunnel.ID == "web" {
-		res.Actions = append(res.Actions, "webhook:skipped")
+	} else if cur.ID == "web" {
+		actions = append(actions, "webhook:skipped")
 	}
 
-	// 3. Telegram notification (only when TG env creds present)
+	// 4. Telegram notification (only when TG env creds present)
 	tgToken := os.Getenv("TG_BOT_TOKEN")
 	tgChat := os.Getenv("TG_CHAT_ID")
 	if tgToken != "" && tgChat != "" {
-		msg := fmt.Sprintf("[NetGate] %s 公网端口变更 -> %s (%s)", tunnel.Name, addr, tunnel.Protocol)
+		msg := fmt.Sprintf("[NetGate] %s 公网端口变更 -> %s (%s)", cur.Name, addr, cur.Protocol)
 		err := notify.SendTelegram(ctx, notify.TelegramConfig{
 			BotToken: tgToken,
 			ChatID:   tgChat,
@@ -115,22 +142,22 @@ func (p *Processor) HandleTunnelHook(ctx context.Context, in HookInput) (HookRes
 			BaseURL:  p.tgBase,
 		}, msg)
 		if err != nil {
-			res.Actions = append(res.Actions, "tg:error")
+			actions = append(actions, "tg:error")
 		} else {
-			res.Actions = append(res.Actions, "tg:ok")
+			actions = append(actions, "tg:ok")
 		}
 	} else {
-		res.Actions = append(res.Actions, "tg:skipped(no-cred)")
+		actions = append(actions, "tg:skipped(no-cred)")
 	}
 
 	_ = p.store.AppendLog(
 		"STUN",
 		"warn",
-		fmt.Sprintf("%s 公网端口变更 -> %s（%s）", tunnel.Name, addr, strings.Join(res.Actions, ", ")),
+		fmt.Sprintf("%s 公网端口变更 -> %s（%s）", cur.Name, addr, strings.Join(actions, ", ")),
 		int(time.Since(start).Milliseconds()),
 		now,
 	)
-	return res, nil
+	return HookResult{Changed: true, TunnelID: cur.ID, PublicAddr: addr, Actions: actions}, nil
 }
 
 func (p *Processor) recordsForTunnel(t store.TunnelRule) []cloudflare.Record {

@@ -26,9 +26,9 @@ func (s *Server) buildEngines(ctx context.Context) []store.EngineStatus {
 		return s.engines.InspectAll(ctx)
 	}
 	return []store.EngineStatus{
-		{Name: "caddy", Version: "v2.11.9", LatestVersion: "v2.11.9", Running: true, MemoryMB: 34},
-		{Name: "natter", Version: "2.2.1", LatestVersion: "2.2.1", Running: true, MemoryMB: 14},
-		{Name: "ddns-go", Version: "v6.18.0", LatestVersion: "v6.18.0", Running: true, MemoryMB: 12},
+		{Name: "caddy", Version: "v2.11.9", LatestVersion: "v2.11.9", Running: false, MemoryMB: 34},
+		{Name: "natter", Version: "2.2.1", LatestVersion: "2.2.1", Running: false, MemoryMB: 14},
+		{Name: "ddns-go", Version: "v6.18.0", LatestVersion: "v6.18.0", Running: false, MemoryMB: 12},
 	}
 }
 
@@ -60,15 +60,16 @@ func (s *Server) buildDdnsRecords(tunnels []store.TunnelRule) []store.DdnsRecord
 			wgIP, wgPort = t.PublicIP, t.PublicPort
 		}
 	}
+	z := s.zoneName
 	v6 := s.resolveLocalIPv6()
 	return []store.DdnsRecord{
-		{RecordType: "AAAA", Host: "*.example.com", Value: v6, Source: "ddns-go", InSync: true},
-		{RecordType: "AAAA", Host: "*.ipv6.example.com", Value: v6, Source: "ddns-go", InSync: true},
-		{RecordType: "A", Host: "*.example.com", Value: webIP, Source: "natter", InSync: true},
-		{RecordType: "TXT", Host: "*.ipv4.example.com", Value: fmt.Sprintf("%s:%d", webIP, webPort), Source: "natter", InSync: true},
-		{RecordType: "TXT", Host: "ss-gohome.example.com", Value: fmt.Sprintf("%s:%d", ssIP, ssPort), Source: "natter", InSync: true},
-		{RecordType: "TXT", Host: "wg-gohome.example.com", Value: fmt.Sprintf("%s:%d", wgIP, wgPort), Source: "natter", InSync: true},
-		{RecordType: "A", Host: "home.example.com", Value: webIP, Source: "natter", InSync: true},
+		{RecordType: "AAAA", Host: "*." + z, Value: v6, Source: "ddns-go", InSync: true},
+		{RecordType: "AAAA", Host: "*.ipv6." + z, Value: v6, Source: "ddns-go", InSync: true},
+		{RecordType: "A", Host: "*." + z, Value: webIP, Source: "natter", InSync: true},
+		{RecordType: "TXT", Host: "*.ipv4." + z, Value: fmt.Sprintf("%s:%d", webIP, webPort), Source: "natter", InSync: true},
+		{RecordType: "TXT", Host: "ss-gohome." + z, Value: fmt.Sprintf("%s:%d", ssIP, ssPort), Source: "natter", InSync: true},
+		{RecordType: "TXT", Host: "wg-gohome." + z, Value: fmt.Sprintf("%s:%d", wgIP, wgPort), Source: "natter", InSync: true},
+		{RecordType: "A", Host: "home." + z, Value: webIP, Source: "natter", InSync: true},
 	}
 }
 
@@ -76,9 +77,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.buildHealth())
 }
 
+// Side-effect free read handler (expiry cleanup is solely driven by sweepExpiredTempRules).
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
-	_, _ = s.store.ExpireTempProxies(now)
 	proxies, err := s.store.ListProxies(now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -106,9 +107,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListProxies(w http.ResponseWriter, _ *http.Request) {
-	now := s.now()
-	_, _ = s.store.ExpireTempProxies(now)
-	items, err := s.store.ListProxies(now)
+	items, err := s.store.ListProxies(s.now())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -122,6 +121,9 @@ func (s *Server) handleCreateProxy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
 	now := s.now()
 	start := time.Now()
 	created, err := s.store.CreateProxy(in, now)
@@ -129,7 +131,7 @@ func (s *Server) handleCreateProxy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.syncCaddy(now, fmt.Sprintf("新增反代 %s (%s) 并重载 Caddy", created.Name, created.Host), start); err != nil {
+	if err := s.syncCaddyLocked(now, fmt.Sprintf("新增反代 %s (%s) 并重载 Caddy", created.Name, created.Host), start); err != nil {
 		_ = s.store.DeleteProxy(created.ID)
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -144,8 +146,16 @@ func (s *Server) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
 	now := s.now()
 	start := time.Now()
+	prev, err := s.store.GetProxy(id, now)
+	if err != nil {
+		mapStoreErr(w, err)
+		return
+	}
 	updated, err := s.store.UpdateProxy(id, patch, now)
 	if err != nil {
 		mapStoreErr(w, err)
@@ -155,7 +165,8 @@ func (s *Server) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
 	if updated.Enabled {
 		stateText = "启用"
 	}
-	if err := s.syncCaddy(now, fmt.Sprintf("反代 %s 已%s并重载 Caddy", updated.Name, stateText), start); err != nil {
+	if err := s.syncCaddyLocked(now, fmt.Sprintf("反代 %s 已%s并重载 Caddy", updated.Name, stateText), start); err != nil {
+		_ = s.store.RestoreProxyRow(prev)
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -164,6 +175,9 @@ func (s *Server) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteProxy(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
 	now := s.now()
 	start := time.Now()
 	existing, err := s.store.GetProxy(id, now)
@@ -175,7 +189,8 @@ func (s *Server) handleDeleteProxy(w http.ResponseWriter, r *http.Request) {
 		mapStoreErr(w, err)
 		return
 	}
-	if err := s.syncCaddy(now, fmt.Sprintf("已删除反代 %s 并重载 Caddy", existing.Name), start); err != nil {
+	if err := s.syncCaddyLocked(now, fmt.Sprintf("已删除反代 %s 并重载 Caddy", existing.Name), start); err != nil {
+		_ = s.store.RestoreProxyRow(existing)
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -191,8 +206,16 @@ func (s *Server) handleTempOpenProxy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "minutes must be between 0 and 240")
 		return
 	}
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
 	now := s.now()
 	start := time.Now()
+	prev, err := s.store.GetProxy(id, now)
+	if err != nil {
+		mapStoreErr(w, err)
+		return
+	}
 	updated, err := s.store.SetProxyTempOpen(id, body.Minutes, now)
 	if err != nil {
 		mapStoreErr(w, err)
@@ -202,7 +225,8 @@ func (s *Server) handleTempOpenProxy(w http.ResponseWriter, r *http.Request) {
 	if body.Minutes > 0 {
 		msg = fmt.Sprintf("已临时放行 %s (%d 分钟)", updated.Name, body.Minutes)
 	}
-	if err := s.syncCaddy(now, msg, start); err != nil {
+	if err := s.syncCaddyLocked(now, msg, start); err != nil {
+		_ = s.store.RestoreProxyRow(prev)
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -228,7 +252,7 @@ func (s *Server) handleCaddyPreview(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Server) syncCaddy(now time.Time, logMsg string, started time.Time) error {
+func (s *Server) syncCaddyLocked(now time.Time, logMsg string, started time.Time) error {
 	proxies, err := s.store.ListProxies(now)
 	if err != nil {
 		return err

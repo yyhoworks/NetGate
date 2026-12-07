@@ -50,10 +50,10 @@ func NewBackupManager(backupDir, genDir, version string, st *store.Store) *Backu
 func (m *BackupManager) Create(note string) (BackupSnapshot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.createLocked(note)
+	return m.createLocked(note, true)
 }
 
-func (m *BackupManager) createLocked(note string) (BackupSnapshot, error) {
+func (m *BackupManager) createLocked(note string, pruneAfter bool) (BackupSnapshot, error) {
 	now := m.now()
 	note = strings.TrimSpace(note)
 	if note == "" {
@@ -102,7 +102,9 @@ func (m *BackupManager) createLocked(note string) (BackupSnapshot, error) {
 		return BackupSnapshot{}, err
 	}
 
-	m.pruneLocked()
+	if pruneAfter {
+		m.pruneLocked()
+	}
 	return meta, nil
 }
 
@@ -152,14 +154,15 @@ func (m *BackupManager) Restore(id string) (BackupSnapshot, error) {
 		return BackupSnapshot{}, store.ErrNotFound
 	}
 
-	// Automatic safety snapshot before restoring
-	safety, err := m.createLocked("自动回滚前备份 (" + id + ")")
+	// Automatic safety snapshot before restoring (defer pruning until restore completes!)
+	safety, err := m.createLocked("自动回滚前备份 ("+id+")", false)
 	if err != nil {
 		return BackupSnapshot{}, fmt.Errorf("create safety snapshot: %w", err)
 	}
 	if err := m.store.RestoreFrom(srcDB); err != nil {
 		return BackupSnapshot{}, err
 	}
+	m.pruneLocked()
 	return safety, nil
 }
 

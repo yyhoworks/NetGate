@@ -24,6 +24,10 @@ func SendWebhook(ctx context.Context, endpoint string, ev WebhookEvent) error {
 	if endpoint == "" {
 		return nil
 	}
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("invalid webhook url scheme or host")
+	}
 	b, err := json.Marshal(ev)
 	if err != nil {
 		return err
@@ -33,7 +37,12 @@ func SendWebhook(ctx context.Context, endpoint string, ev WebhookEvent) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	cli := &http.Client{Timeout: 8 * time.Second}
+	cli := &http.Client{
+		Timeout: 8 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	resp, err := cli.Do(req)
 	if err != nil {
 		return err

@@ -39,7 +39,8 @@ func (s *Store) SetTunnelEnabled(id string, enabled bool) (TunnelRule, error) {
 	return s.GetTunnel(id)
 }
 
-// UpdateTunnelPublicEndpoint updates the mapped STUN public IP/port and reports whether it changed.
+// UpdateTunnelPublicEndpoint updates the observed STUN public IP/port without mutating
+// administrative enablement, and reports whether the endpoint changed.
 func (s *Store) UpdateTunnelPublicEndpoint(id, publicIP string, publicPort int) (TunnelRule, bool, error) {
 	cur, err := s.GetTunnel(id)
 	if err != nil {
@@ -49,7 +50,7 @@ func (s *Store) UpdateTunnelPublicEndpoint(id, publicIP string, publicPort int) 
 	if cur.PublicIP == publicIP && cur.PublicPort == publicPort {
 		return cur, false, nil
 	}
-	if _, err := s.db.Exec(`UPDATE tunnel_rules SET public_ip = ?, public_port = ?, enabled = 1 WHERE id = ?`, publicIP, publicPort, id); err != nil {
+	if _, err := s.db.Exec(`UPDATE tunnel_rules SET public_ip = ?, public_port = ? WHERE id = ?`, publicIP, publicPort, id); err != nil {
 		return TunnelRule{}, false, err
 	}
 	updated, err := s.GetTunnel(id)

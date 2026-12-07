@@ -3,7 +3,6 @@ package api
 import (
 	"fmt"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/yyhoworks/netgate/internal/pipeline"
@@ -37,7 +36,7 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	if updated.Enabled {
 		stateText = "启用"
 	}
-	_ = s.store.AppendLog("STUN", "info", fmt.Sprintf("通道 %s 已%s", updated.Name, stateText), 8, s.now())
+	_ = s.store.AppendLog("STUN", "info", fmt.Sprintf("通道 %s 已%s（请在宿主机 OpenRC 启停对应 Natter 实例）", updated.Name, stateText), 8, s.now())
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -80,27 +79,49 @@ func (s *Server) handleDdnsSync(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "mode must be sync or diff")
 		return
 	}
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
 	start := time.Now()
-	dryRun := os.Getenv("CF_API_TOKEN") == ""
-	if s.ddns != nil && body.Mode == "sync" {
+	cfReady := s.cf != nil && s.cf.Configured()
+
+	if body.Mode == "diff" {
+		if !cfReady {
+			msg := "未配置 CF_API_TOKEN，仅校验本地生成配置（未访问远端 Cloudflare）"
+			_ = s.store.AppendLog("DDNS", "info", msg, int(time.Since(start).Milliseconds()), s.now())
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg, "dryRun": true})
+			return
+		}
+		tunnels, _ := s.store.ListTunnels()
+		records := s.buildDdnsRecords(tunnels)
+		matched := 0
+		for _, rec := range records {
+			ok, err := s.cf.CheckRecordMatches(r.Context(), s.zoneName, rec.RecordType, rec.Host, rec.Value)
+			if err == nil && ok {
+				matched++
+			}
+		}
+		msg := fmt.Sprintf("远端 Cloudflare 实时对账完成：%d / %d 条一致", matched, len(records))
+		_ = s.store.AppendLog("DDNS", "info", msg, int(time.Since(start).Milliseconds()), s.now())
+		writeJSON(w, http.StatusOK, map[string]any{"ok": matched == len(records), "message": msg, "dryRun": false})
+		return
+	}
+
+	if s.ddns != nil {
 		if err := s.ddns.Apply(); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 	}
-	msg := "只读一致性对比完成（7/7 条解析一致）"
-	if body.Mode == "sync" {
-		if dryRun {
-			msg = "已原子刷新 data/gen/ddns-go.yaml（未配置 CF_API_TOKEN，云端写入跳过）"
-		} else {
-			msg = "已原子刷新 data/gen/ddns-go.yaml 并触发 Cloudflare 同步"
-		}
+	msg := "已原子写入 data/gen/ddns-go.yaml（未配置 CF_API_TOKEN，云端写入跳过）"
+	if cfReady {
+		msg = "已原子写入 data/gen/ddns-go.yaml（ddns-go 将按周期自动同步 IPv6）"
 	}
 	_ = s.store.AppendLog("DDNS", "info", msg, int(time.Since(start).Milliseconds()), s.now())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"message": msg,
-		"dryRun":  dryRun,
+		"dryRun":  !cfReady,
 	})
 }
 
@@ -128,20 +149,15 @@ func (s *Server) handleCertRenew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cert := s.buildCertStatus()
-	dryRun := cert.Source == "demo"
-	msg := fmt.Sprintf("证书巡检通过（剩余 %d 天，未到续期窗口）", cert.DaysRemaining)
+	msg := fmt.Sprintf("证书只读巡检完成（剩余 %d 天，Caddy 自动续期窗口为到期前 30 天）", cert.DaysRemaining)
 	if body.Force {
-		if dryRun {
-			msg = "已提交强制重签请求（演示模式：检测到本机尚无真实 Caddy PEM）"
-		} else {
-			msg = "已通知 Caddy 通过 Cloudflare DNS-01 触发强制重签"
-		}
+		msg = "当前版本仅执行证书巡检；强制重签请通过 Caddy ACME 维护指令执行（未修改证书文件）"
 	}
-	_ = s.store.AppendLog("TLS", "ok", msg, 28, s.now())
+	_ = s.store.AppendLog("TLS", "info", msg, 18, s.now())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"message": msg,
-		"dryRun":  dryRun,
+		"dryRun":  true,
 	})
 }
 

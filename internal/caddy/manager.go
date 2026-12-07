@@ -20,12 +20,12 @@ type Manager struct {
 	opts          RenderOptions
 }
 
-func NewManager(genDir, caddyBin string, reloadEnabled bool) *Manager {
+func NewManager(genDir, caddyBin, zoneName string, reloadEnabled bool) *Manager {
 	return &Manager{
 		genDir:        genDir,
 		caddyBin:      caddyBin,
 		reloadEnabled: reloadEnabled,
-		opts:          DefaultRenderOptions(),
+		opts:          DefaultRenderOptions(zoneName),
 	}
 }
 

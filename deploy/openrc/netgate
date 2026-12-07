@@ -5,7 +5,7 @@
 description="NetGate Control Plane"
 supervisor=supervise-daemon
 command="/opt/netgate/bin/netgate"
-command_args="serve --root /opt/netgate"
+command_args="serve --root /opt/netgate/data --listen 127.0.0.1:8080 --caddy-bin /opt/netgate/bin/caddy --natter-bin /opt/netgate/bin/natter.py --ddns-bin /opt/netgate/bin/ddns-go --reload-caddy=true"
 export GOGC="40"
 export GOMEMLIMIT="32MiB"
 respawn_delay=2
@@ -15,9 +15,14 @@ error_log="/var/log/netgate/netgate.log"
 
 depend() {
 	need net
-	after caddy ddns-go
+	before caddy ddns-go
 }
 
 start_pre() {
-	checkpath -d -m 0755 /var/log/netgate /opt/netgate/run /opt/netgate/data/gen /opt/netgate/backup
+	checkpath -d -m 0755 /var/log/netgate /opt/netgate/run /opt/netgate/data/gen /opt/netgate/data/backup /opt/netgate/data/caddy
+	if [ -f /opt/netgate/etc/secrets.env ]; then
+		set -a
+		. /opt/netgate/etc/secrets.env
+		set +a
+	fi
 }

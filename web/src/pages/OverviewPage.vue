@@ -110,11 +110,13 @@ function copyText(text: string) {
 
 function openExport(item: TunnelCardItem) {
   const [ip, portStr] = item.publicAddr.split(':')
+  const activeHost = data.value?.proxies.find((p) => p.enabled)?.host || data.value?.proxies[0]?.host
   exportTitle.value = `导出 ${item.name} 连接配置`
   exportSnippet.value = buildClientExportSnippet({
     kind: item.exportKind,
     publicIp: ip,
-    publicPort: Number(portStr)
+    publicPort: Number(portStr),
+    domain: activeHost
   })
   exportOpen.value = true
 }
@@ -171,8 +173,16 @@ async function onDdnsSync(mode: 'sync' | 'diff') {
 }
 
 let tickTimer: ReturnType<typeof setInterval> | null = null
+let pollTimer: ReturnType<typeof setInterval> | null = null
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') loadOverview()
+}
 onMounted(() => {
   loadOverview()
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') loadOverview()
+  }, 30000)
   tickTimer = setInterval(() => {
     if (!data.value) return
     let needRefresh = false
@@ -186,7 +196,9 @@ onMounted(() => {
   }, 1000)
 })
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   if (tickTimer) clearInterval(tickTimer)
+  if (pollTimer) clearInterval(pollTimer)
 })
 </script>
 

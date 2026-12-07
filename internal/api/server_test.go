@@ -30,7 +30,7 @@ func TestAPIEndpointsAndPhase1BOperations(t *testing.T) {
 
 	genDir := filepath.Join(dir, "gen")
 	backupDir := filepath.Join(dir, "backup")
-	cm := caddy.NewManager(genDir, "", false)
+	cm := caddy.NewManager(genDir, "", "example.com", false)
 	dm := ddns.NewManager(genDir, ddns.Config{NetInterface: "eth0"})
 	proc := pipeline.NewProcessor(st, nil, "example.com")
 	bm := updater.NewBackupManager(backupDir, genDir, "0.3.0-test", st)
@@ -121,5 +121,29 @@ func TestAPIEndpointsAndPhase1BOperations(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/engines", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"caddy"`) {
 		t.Fatalf("engines list failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 6. Auth middleware enforcement when tokens are configured
+	secured := NewServer(ServerOptions{
+		Version:    "0.3.0-test",
+		ZoneName:   "example.com",
+		AdminToken: "secret-admin",
+		HookToken:  "secret-hook",
+		Store:      st,
+		Caddy:      cm,
+		Ddns:       dm,
+		Pipeline:   proc,
+	})
+	rec = httptest.NewRecorder()
+	secured.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/overview", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without admin token, got %d", rec.Code)
+	}
+	reqAuth := httptest.NewRequest(http.MethodGet, "/api/v1/overview", nil)
+	reqAuth.Header.Set("Authorization", "Bearer secret-admin")
+	rec = httptest.NewRecorder()
+	secured.Handler().ServeHTTP(rec, reqAuth)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with valid bearer token, got %d", rec.Code)
 	}
 }

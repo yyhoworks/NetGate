@@ -76,6 +76,9 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "backup manager not initialized")
 		return
 	}
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
 	id := r.PathValue("id")
 	start := time.Now()
 	safety, err := s.backups.Restore(id)
@@ -84,13 +87,23 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	if proxies, err := s.store.ListProxies(now); err == nil {
-		_, _ = s.caddy.Apply(proxies, now)
+	proxies, err := s.store.ListProxies(now)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "restore succeeded in DB but failed reading proxies: "+err.Error())
+		return
+	}
+	if _, err := s.caddy.Apply(proxies, now); err != nil {
+		_, _ = s.backups.Restore(safety.ID)
+		writeErr(w, http.StatusInternalServerError, "restore rolled back because caddy apply failed: "+err.Error())
+		return
 	}
 	if s.ddns != nil {
-		_ = s.ddns.Apply()
+		if err := s.ddns.Apply(); err != nil {
+			writeErr(w, http.StatusInternalServerError, "DB and Caddy restored, but ddns-go.yaml apply failed: "+err.Error())
+			return
+		}
 	}
-	msg := fmt.Sprintf("已回滚至快照 %s（已自动留存回滚前快照 %s）", id, safety.ID)
+	msg := fmt.Sprintf("已回滚至快照 %s 并重新应用生成配置（已留存回滚前快照 %s）", id, safety.ID)
 	_ = s.store.AppendLog("SYS", "warn", msg, int(time.Since(start).Milliseconds()), now)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,

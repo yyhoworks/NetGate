@@ -26,8 +26,8 @@ export function auditViContract(sources) {
     for (const css of styleBlocks) {
       const cleaned = css.replace(/\/\*[\s\S]*?\*\//g, '')
 
-      if (/#[0-9a-fA-F]{3,8}\b/.test(cleaned)) {
-        errors.push(`[VI-HEX] ${rp} hardcodes a #hex color. Consume semantic tokens from src/theme/tokens.css.`)
+      if (/#[0-9a-fA-F]{3,8}\b/.test(cleaned) || /\brgba?\s*\(/i.test(cleaned)) {
+        errors.push(`[VI-HEX] ${rp} hardcodes a literal color. Consume semantic tokens from src/theme/tokens.css.`)
       }
       if (/!important\b/i.test(cleaned)) {
         errors.push(`[VI-IMPORTANT] ${rp} uses !important. Fix selector specificity cleanly instead.`)
@@ -35,7 +35,7 @@ export function auditViContract(sources) {
       if (/backdrop-filter\s*:/i.test(cleaned)) {
         errors.push(`[VI-NO-GLASS] ${rp} uses backdrop-filter. NetGate uses solid Light/Dark surfaces only.`)
       }
-      if (/\.(?:off|disabled|row-disabled)[^{]*\{[^}]*opacity\s*:\s*0?\.[1-6]/i.test(cleaned)) {
+      if (/\.(?:off|is-off|disabled|row-disabled)[^{]*\{[^}]*opacity\s*:\s*0?\.[1-6]/i.test(cleaned)) {
         errors.push(`[VI-DISABLED-OPACITY] ${rp} dims disabled items with low opacity. Use Readable Disabled Rule (surface + strikethrough + tag).`)
       }
       if (/\.tile[^{]*\{[^}]*border\s*:\s*1px\s+solid/i.test(cleaned)) {

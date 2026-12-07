@@ -22,7 +22,7 @@ export function buildClientExportSnippet(input: TunnelExportInput): string {
       '[Interface]',
       '# 安全红线：服务端绝不导出私钥，请在客户端填写本机私钥',
       'PrivateKey = <CLIENT_PRIVATE_KEY>',
-      'Address = 10.66.66.2/32',
+      'Address = 10.0.0.2/32',
       '',
       '[Peer]',
       `PublicKey = ${pubKey}`,
