@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,7 +61,7 @@ func (m *Manager) Apply(proxies []store.ProxyRule, now time.Time) (int, error) {
 	if hasBin {
 		cmd := exec.Command(m.caddyBin, "validate", "--config", tmp, "--adapter", "caddyfile")
 		if os.Getenv("CF_API_TOKEN") == "" {
-			cmd.Env = append(os.Environ(), "CF_API_TOKEN=netgate_validate_placeholder")
+			cmd.Env = append(os.Environ(), "CF_API_TOKEN="+strings.Repeat("0", 40))
 		}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			_ = os.Remove(tmp)
